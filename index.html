@@ -2702,6 +2702,510 @@ function deletePart(id) {
 }
 
 
+/* ---------- To‘lovlar ---------- */
+function payPeriodMatch(dateStr, period) {
+  const now = new Date();
+  const curKey = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+  const prevD = new Date(now.getFullYear(), now.getMonth() - 1, 1, 12);
+  const prevKey = prevD.getFullYear() + '-' + pad(prevD.getMonth() + 1);
+  if (period === 'current') return monthKey(dateStr) === curKey;
+  if (period === 'prev') return monthKey(dateStr) === prevKey;
+  if (period === '30d') return dateStr >= addDaysISO(todayISO(), -29) && dateStr <= todayISO();
+  return true;
+}
+
+function filteredPayments() {
+  const q = UI.paySearch.trim().toLowerCase();
+  return DB.payments.filter(function (p) {
+    if (UI.payMethod !== 'all' && p.method !== UI.payMethod) return false;
+    if (!payPeriodMatch(p.date, UI.payPeriod)) return false;
+    if (!q) return true;
+    const o = getOrder(p.orderId);
+    const c = o ? getClient(o.clientId) : null;
+    return (p.id + ' ' + p.orderId + ' ' + (p.note || '') + ' ' + (o ? nameOfVehicle(o.vehicleId) : '') + ' ' + (c ? c.fullName : '') + ' ' + (PAY_METHODS[p.method] || {}).label).toLowerCase().indexOf(q) !== -1;
+  }).sort(function (a, b) {
+    const d = String(b.date).localeCompare(String(a.date));
+    return d !== 0 ? d : String(b.id).localeCompare(String(a.id));
+  });
+}
+
+function paymentsTableHTML() {
+  const list = filteredPayments();
+  let html = '<div class="table-scroll"><table class="data" style="min-width:900px"><thead><tr>' +
+    '<th>Chek raqami</th><th>Mijoz va buyurtma</th><th>To‘lov usuli</th><th>Izoh</th><th class="num">Summa</th><th class="actions">Amallar</th>' +
+  '</tr></thead><tbody>';
+  if (!list.length) {
+    html += '<tr><td colspan="6"><div class="empty-state"><div class="empty-ico">' + icon('card', 'lg') + '</div><strong>To‘lovlar topilmadi</strong><p>Tanlangan filtrlar bo‘yicha to‘lov yozuvlari mavjud emas.</p><button class="btn btn-outline btn-sm" onclick="resetPayFilters()">Filtrlarni tozalash</button></div></td></tr>';
+  } else {
+    list.forEach(function (p) {
+      const o = getOrder(p.orderId);
+      const c = o ? getClient(o.clientId) : null;
+      const v = o ? getVehicle(o.vehicleId) : null;
+      html += '<tr>' +
+        '<td><div class="cell-main" style="font-family:var(--mono);font-size:12px">' + esc(p.id) + '</div><div class="cell-sub">' + fmtDate(p.date) + '</div></td>' +
+        '<td><div class="cell-main">' + esc(c ? c.fullName : 'Noma’lum mijoz') + '</div><div class="cell-sub">' + esc(o ? o.id + ' · ' + (v ? v.brand + ' ' + v.model + ' · ' + v.plate : '') : p.orderId) + '</div></td>' +
+        '<td>' + methodBadge(p.method) + '</td>' +
+        '<td><div style="max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(p.note || '') + '">' + esc(p.note || '—') + '</div></td>' +
+        '<td class="num"><div class="cell-main" style="font-size:14px">' + fmtNum(p.amount) + ' so‘m</div></td>' +
+        '<td class="actions"><button class="btn-icon" title="Chekni ko‘rish" onclick="openReceipt(\'' + esc(p.id) + '\')">' + icon('file', 'sm') + '</button>' +
+        '<button class="btn-icon danger" title="To‘lovni o‘chirish" onclick="deletePayment(\'' + esc(p.id) + '\')">' + icon('trash', 'sm') + '</button></td>' +
+      '</tr>';
+    });
+  }
+  html += '</tbody></table></div>';
+  const shownSum = list.reduce(function (s, p) { return s + Number(p.amount); }, 0);
+  html += '<div class="pagination-note">Jami ' + DB.payments.length + ' ta to‘lovdan ' + list.length + ' tasi ko‘rsatilmoqda · Ko‘rsatilgan summa: ' + fmtMoney(shownSum) + '</div>';
+  return html;
+}
+
+function resetPayFilters() {
+  UI.paySearch = '';
+  UI.payMethod = 'all';
+  UI.payPeriod = 'all';
+  renderPage();
+}
+
+function updatePaymentsTable() {
+  const wrap = document.getElementById('paymentsTableWrap');
+  if (wrap) wrap.innerHTML = paymentsTableHTML();
+}
+
+function renderPayments() {
+  const now = new Date();
+  const curKey = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+  const totalAll = DB.payments.reduce(function (s, p) { return s + Number(p.amount); }, 0);
+  const curMonth = paymentsInMonth(curKey);
+  const avg = DB.payments.length ? totalAll / DB.payments.length : 0;
+  const debt = totalDebt();
+  let html = '<div class="page-head">' +
+    '<div><h2>To‘lovlar va cheklar</h2><p>Buyurtmalar bo‘yicha to‘lovlarni qabul qiling, cheklarni ko‘ring va qarzdorlikni nazorat qiling.</p></div>' +
+    '<div class="page-actions"><button class="btn btn-primary" onclick="openPaymentForm()">' + icon('plus') + 'To‘lov qabul qilish</button></div>' +
+  '</div>';
+  html += '<div class="grid-4">' +
+    '<div class="stat-card" style="--stat-soft:var(--green-soft);--stat-color:#15803d"><div class="stat-top"><div class="stat-ico">' + icon('wallet') + '</div></div><div class="stat-label">Jami qabul qilingan to‘lovlar</div><div class="stat-value">' + fmtShort(totalAll) + ' <small>so‘m</small></div><div class="stat-foot"><span>' + DB.payments.length + ' ta to‘lov operatsiyasi</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--blue-soft);--stat-color:#1d4ed8"><div class="stat-top"><div class="stat-ico">' + icon('calendar') + '</div></div><div class="stat-label">Joriy oy tushumi</div><div class="stat-value">' + fmtShort(curMonth) + ' <small>so‘m</small></div><div class="stat-foot"><span>' + MONTHS_UZ[now.getMonth()] + ' ' + now.getFullYear() + ' oyi</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--primary-soft);--stat-color:var(--primary-600)"><div class="stat-top"><div class="stat-ico">' + icon('card') + '</div></div><div class="stat-label">O‘rtacha to‘lov summasi</div><div class="stat-value">' + fmtShort(avg) + ' <small>so‘m</small></div><div class="stat-foot"><span>Bitta chek bo‘yicha o‘rtacha</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--red-soft);--stat-color:#b91c1c"><div class="stat-top"><div class="stat-ico">' + icon('alert') + '</div></div><div class="stat-label">To‘lanmagan qoldiq</div><div class="stat-value">' + fmtShort(debt) + ' <small>so‘m</small></div><div class="stat-foot"><span>Barcha faol va yopilgan buyurtmalar bo‘yicha</span></div></div>' +
+  '</div>';
+  let methodOptions = '<option value="all">Barcha usullar</option>';
+  Object.keys(PAY_METHODS).forEach(function (k) { methodOptions += '<option value="' + k + '"' + (UI.payMethod === k ? ' selected' : '') + '>' + PAY_METHODS[k].label + '</option>'; });
+  const periods = [['all', 'Barcha davrlar'], ['current', 'Joriy oy'], ['prev', 'O‘tgan oy'], ['30d', 'Oxirgi 30 kun']];
+  let periodOptions = '';
+  periods.forEach(function (x) { periodOptions += '<option value="' + x[0] + '"' + (UI.payPeriod === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; });
+  html += '<div class="toolbar">' +
+    '<div class="search-box">' + icon('search', 'sm') + '<input type="search" id="paySearchInput" placeholder="Chek, mijoz, buyurtma yoki izoh..." value="' + esc(UI.paySearch) + '" autocomplete="off"></div>' +
+    '<select class="select" id="payMethodFilter" aria-label="To‘lov usuli bo‘yicha filtrlash">' + methodOptions + '</select>' +
+    '<select class="select" id="payPeriodFilter" aria-label="Davr bo‘yicha filtrlash">' + periodOptions + '</select>' +
+    '<span class="toolbar-spacer"></span>' +
+    '<button class="btn btn-ghost btn-sm" onclick="resetPayFilters()">' + icon('refresh', 'sm') + 'Filtrlarni tozalash</button>' +
+  '</div>';
+  html += '<div id="paymentsTableWrap" class="table-card">' + paymentsTableHTML() + '</div>';
+  setPageHTML(html);
+  const search = document.getElementById('paySearchInput');
+  if (search) search.addEventListener('input', function () { UI.paySearch = search.value; updatePaymentsTable(); });
+  const mf = document.getElementById('payMethodFilter');
+  if (mf) mf.addEventListener('change', function () { UI.payMethod = mf.value; updatePaymentsTable(); });
+  const pf = document.getElementById('payPeriodFilter');
+  if (pf) pf.addEventListener('change', function () { UI.payPeriod = pf.value; updatePaymentsTable(); });
+}
+
+function paymentOrdersWithDebt() {
+  return DB.orders.map(function (o) { return { order: o, debt: orderDebt(o) }; })
+    .filter(function (x) { return x.debt > 0; })
+    .sort(function (a, b) { return String(b.order.acceptedAt).localeCompare(String(a.order.acceptedAt)); });
+}
+
+function updatePaymentOrderInfo(resetAmount) {
+  const sel = document.getElementById('payOrder');
+  const info = document.getElementById('payOrderInfo');
+  const amountEl = document.getElementById('payAmount');
+  if (!sel || !info) return;
+  const o = getOrder(sel.value);
+  if (!o) {
+    info.innerHTML = '<div class="empty-state" style="padding:14px 8px"><p style="margin:0">To‘lov qabul qilish uchun avval buyurtmani tanlang.</p></div>';
+    if (amountEl) amountEl.value = '';
+    return;
+  }
+  const total = orderTotal(o);
+  const paid = orderPaid(o.id);
+  const debt = Math.max(0, total - paid);
+  const c = getClient(o.clientId);
+  const v = getVehicle(o.vehicleId);
+  info.innerHTML = '<div class="entity" style="margin-bottom:10px"><div class="avatar av-blue car-av">' + icon('car', 'sm') + '</div><div class="chi"><div class="cell-main">' + esc(o.id + ' · ' + (v ? v.brand + ' ' + v.model + ' · ' + v.plate : '')) + '</div><div class="cell-sub">' + esc(c ? c.fullName + ' · ' + c.phone : '') + '</div></div></div>' +
+    '<div class="total-row"><span>Buyurtma jami</span><span>' + fmtMoney(total) + '</span></div>' +
+    '<div class="total-row paid"><span>Avval to‘langan</span><span>' + fmtMoney(paid) + '</span></div>' +
+    '<div class="total-row debt" style="border-top:1px solid var(--line);margin-top:4px;padding-top:8px"><span>To‘lanishi kerak qoldiq</span><span>' + fmtMoney(debt) + '</span></div>';
+  if (amountEl && (resetAmount || !amountEl.value)) amountEl.value = debt;
+}
+
+function setPayAmount(mode) {
+  const sel = document.getElementById('payOrder');
+  const amountEl = document.getElementById('payAmount');
+  if (!sel || !amountEl) return;
+  const o = getOrder(sel.value);
+  if (!o) return;
+  const debt = orderDebt(o);
+  if (mode === 'full') amountEl.value = debt;
+  else if (mode === 'half') amountEl.value = Math.max(0, Math.round(debt / 2 / 1000) * 1000);
+  else if (mode === 'clear') amountEl.value = '';
+}
+
+function openPaymentForm(paymentId, prefill) {
+  const p = prefill || {};
+  const options = paymentOrdersWithDebt();
+  if (!options.length) {
+    openModal({ title: 'To‘lov qabul qilish', subtitle: 'Qarzdor buyurtmalar mavjud emas', body: '<div class="empty-state"><div class="empty-ico">' + icon('check', 'lg') + '</div><strong>Barcha buyurtmalar to‘langan</strong><p>Yangi to‘lovni faqat qarzdor buyurtma mavjud bo‘lganda qabul qilish mumkin.</p></div>', footer: '<button class="btn btn-outline" onclick="closeModal()">Yopish</button>' });
+    return;
+  }
+  let orderOptions = '<option value="">Buyurtmani tanlang...</option>';
+  let selectedOk = false;
+  options.forEach(function (x) {
+    const o = x.order;
+    const c = getClient(o.clientId);
+    const v = getVehicle(o.vehicleId);
+    const sel = p.orderId && p.orderId === o.id;
+    if (sel) selectedOk = true;
+    orderOptions += '<option value="' + esc(o.id) + '"' + (sel ? ' selected' : '') + '>' + esc(o.id + ' · ' + (c ? c.fullName : '') + ' · ' + (v ? v.brand + ' ' + v.model + ' · ' + v.plate : '')) + ' — qoldiq ' + fmtNum(x.debt) + ' so‘m</option>';
+  });
+  let methodOptions = '';
+  Object.keys(PAY_METHODS).forEach(function (k) { methodOptions += '<option value="' + k + '"' + (k === 'cash' ? ' selected' : '') + '>' + PAY_METHODS[k].label + '</option>'; });
+  const body = '<form id="paymentForm" onsubmit="return submitPaymentForm(event)" novalidate>' +
+    '<div class="form-error hidden"></div>' +
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="payOrder">Buyurtma <span class="hint">qarzdor buyurtmalar</span></label><select class="select" id="payOrder" onchange="updatePaymentOrderInfo(true)">' + orderOptions + '</select></div>' +
+      '<div class="span-2" id="payOrderInfo" style="background:var(--surface-2);border:1px solid var(--line-2);border-radius:13px;padding:12px 14px"></div>' +
+      '<div class="field"><label for="payAmount">To‘lov summasi <span class="hint">so‘m</span></label><div class="input-group"><input class="input" id="payAmount" type="number" min="1" step="1000" placeholder="0"><span class="input-suffix">so‘m</span></div>' +
+        '<div style="display:flex;gap:6px;margin-top:2px"><button type="button" class="btn btn-ghost btn-sm" style="height:26px;padding:0 8px" onclick="setPayAmount(\'full\')">To‘liq summa</button><button type="button" class="btn btn-ghost btn-sm" style="height:26px;padding:0 8px" onclick="setPayAmount(\'half\')">Yarim</button></div></div>' +
+      '<div class="field"><label for="payMethod">To‘lov usuli</label><select class="select" id="payMethod">' + methodOptions + '</select></div>' +
+      '<div class="field"><label for="payDate">To‘lov sanasi</label><input class="input" id="payDate" type="date" value="' + todayISO() + '" max="' + todayISO() + '"></div>' +
+      '<div class="field"><label for="payNote">Izoh</label><input class="input" id="payNote" placeholder="Masalan: avans yoki qoldiq to‘lov" maxlength="140" autocomplete="off"></div>' +
+    '</div>' +
+  '</form>';
+  const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
+    '<button type="submit" form="paymentForm" class="btn btn-primary">' + icon('check', 'sm') + 'To‘lovni qabul qilish</button>';
+  openModal({ title: 'To‘lov qabul qilish', subtitle: 'To‘lov buyurtma qarzini avtomatik kamaytiradi', body: body, footer: footer, size: 'lg', onMount: function () { updatePaymentOrderInfo(true); } });
+}
+
+function submitPaymentForm(e) {
+  e.preventDefault();
+  const form = e.target;
+  const orderId = form.querySelector('#payOrder').value;
+  const amountRaw = form.querySelector('#payAmount').value;
+  const amount = Number(amountRaw);
+  const method = form.querySelector('#payMethod').value;
+  const date = form.querySelector('#payDate').value;
+  const note = form.querySelector('#payNote').value.trim();
+  const o = getOrder(orderId);
+  const bad = [];
+  let msg = '';
+  if (!o) { bad.push('payOrder'); msg = msg || 'To‘lov qilinadigan buyurtmani tanlang.'; }
+  else {
+    const debt = orderDebt(o);
+    if (debt <= 0) { bad.push('payOrder'); msg = msg || 'Bu buyurtma allaqachon to‘liq to‘langan.'; }
+    if (amountRaw === '' || !Number.isFinite(amount) || !Number.isInteger(amount) || amount <= 0) { bad.push('payAmount'); msg = msg || 'To‘lov summasini musbat butun son qilib kiriting.'; }
+    else if (amount > debt) { bad.push('payAmount'); msg = msg || 'To‘lov summasi buyurtmaning qoldiq qarzidan (' + fmtMoney(debt) + ') oshmasligi kerak.'; }
+  }
+  if (!PAY_METHODS[method]) { bad.push('payMethod'); msg = msg || 'To‘lov usulini tanlang.'; }
+  if (!date) { bad.push('payDate'); msg = msg || 'To‘lov sanasini kiriting.'; }
+  else if (date > todayISO()) { bad.push('payDate'); msg = msg || 'To‘lov sanasi kelajakdagi sana bo‘lishi mumkin emas.'; }
+  if (bad.length) { markInvalid(form, bad); showFormError('paymentForm', msg); return false; }
+
+  const id = nextPaymentId();
+  DB.payments.push({ id: id, orderId: orderId, amount: amount, method: method, date: date, note: note, createdAt: todayISO() });
+  saveDB();
+  closeModal();
+  toast(fmtMoney(amount) + ' to‘lov qabul qilindi. Chek: ' + id);
+  navigate('payments', function () { openReceipt(id); });
+  return false;
+}
+
+function openReceipt(id) {
+  const p = getPayment(id);
+  if (!p) { toast('To‘lov topilmadi.', 'error'); return; }
+  const o = getOrder(p.orderId);
+  const c = o ? getClient(o.clientId) : null;
+  const v = o ? getVehicle(o.vehicleId) : null;
+  const info = serviceInfo();
+  const paid = o ? orderPaid(o.id) : p.amount;
+  const total = o ? orderTotal(o) : p.amount;
+  const debt = Math.max(0, total - paid);
+  const m = PAY_METHODS[p.method] || PAY_METHODS.cash;
+  const body = '<div class="receipt" id="receiptPrint">' +
+    '<div class="receipt-head"><div class="receipt-logo">' + icon('logo', 'lg') + '</div><strong>' + esc(info.name) + '</strong><span>' + esc(info.address) + '</span><span>' + esc(info.phone) + '</span></div>' +
+    '<div class="receipt-row"><span>Chek raqami</span><strong style="font-family:var(--mono);font-size:11.5px">' + esc(p.id) + '</strong></div>' +
+    '<div class="receipt-row"><span>To‘lov sanasi</span><strong>' + fmtDate(p.date) + '</strong></div>' +
+    '<div class="receipt-row"><span>Mijoz</span><strong>' + esc(c ? c.fullName : '—') + '</strong></div>' +
+    '<div class="receipt-row"><span>Buyurtma</span><strong style="font-family:var(--mono);font-size:11.5px">' + esc(p.orderId) + '</strong></div>' +
+    (v ? '<div class="receipt-row"><span>Avtomobil</span><strong>' + esc(v.brand + ' ' + v.model + ' · ' + v.plate) + '</strong></div>' : '') +
+    '<div class="receipt-row"><span>To‘lov usuli</span><strong>' + esc(m.label) + '</strong></div>' +
+    (p.note ? '<div class="receipt-row"><span>Izoh</span><strong>' + esc(p.note) + '</strong></div>' : '') +
+    '<hr class="receipt-divider">' +
+    '<div class="receipt-row receipt-total"><span>To‘lov summasi</span><span>' + fmtMoney(p.amount) + '</span></div>' +
+    '<div class="receipt-row"><span>Buyurtma jami</span><span>' + fmtMoney(total) + '</span></div>' +
+    '<div class="receipt-row"><span>Jami to‘langan</span><span>' + fmtMoney(paid) + '</span></div>' +
+    '<div class="receipt-row"><span>Qoldiq qarz</span><strong>' + fmtMoney(debt) + '</strong></div>' +
+    '<hr class="receipt-divider">' +
+    '<div class="receipt-code">* ' + esc(p.id.replace(/[^A-Z0-9]/g, '')) + ' *</div>' +
+    '<div class="receipt-note">Xaridingiz uchun rahmat!<br>AutoServis — ishonchli xizmat va aniq hisob-kitob.</div>' +
+  '</div>';
+  const footer = '<button class="btn btn-outline" onclick="closeModal()">Yopish</button>' +
+    '<button class="btn btn-primary" onclick="printReceipt()">' + icon('print', 'sm') + 'Chekni chop etish</button>';
+  openModal({ title: 'To‘lov cheki', subtitle: p.id + ' · ' + fmtDate(p.date), body: body, footer: footer, size: '' });
+}
+
+function printReceipt() {
+  window.print();
+}
+
+function deletePayment(id) {
+  const p = getPayment(id);
+  if (!p) return;
+  confirmDialog({
+    title: 'To‘lov o‘chirilsinmi?',
+    message: p.id + ' cheki (' + fmtMoney(p.amount) + ') o‘chiriladi va ' + p.orderId + ' buyurtmasining qarzi shu summaga oshadi. Bu amalni ortga qaytarib bo‘lmaydi.',
+    confirmText: 'Ha, o‘chirish',
+    onConfirm: function () {
+      DB.payments = DB.payments.filter(function (x) { return x.id !== id; });
+      saveDB();
+      toast('To‘lov o‘chirildi.');
+      renderPage();
+    }
+  });
+}
+
+
+/* ---------- Hisobotlar ---------- */
+function reportMonthKeys(period) {
+  const now = new Date();
+  if (period === 'year') {
+    const keys = [];
+    for (let m = 0; m < 12; m++) keys.push(now.getFullYear() + '-' + pad(m + 1));
+    return keys;
+  }
+  if (period === 'all') {
+    const dates = DB.payments.map(function (p) { return p.date; }).concat(DB.orders.map(function (o) { return o.acceptedAt; })).filter(Boolean).sort();
+    if (!dates.length) return lastMonthKeys(6);
+    const first = dates[0];
+    const start = fromISO(first.slice(0, 7) + '-01');
+    const end = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+    const keys = [];
+    let cur = new Date(start.getFullYear(), start.getMonth(), 1, 12);
+    let guard = 0;
+    while (cur <= end && guard < 36) { keys.push(cur.getFullYear() + '-' + pad(cur.getMonth() + 1)); cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1, 12); guard++; }
+    return keys.length ? keys : lastMonthKeys(6);
+  }
+  return lastMonthKeys(6);
+}
+
+function reportData() {
+  const keys = reportMonthKeys(UI.reportPeriod);
+  const keySet = {};
+  keys.forEach(function (k) { keySet[k] = true; });
+  const payments = DB.payments.filter(function (p) { return keySet[monthKey(p.date)]; });
+  const orders = DB.orders.filter(function (o) { return keySet[monthKey(o.acceptedAt)]; });
+  const revenue = payments.reduce(function (s, p) { return s + Number(p.amount); }, 0);
+  const ordersValue = orders.reduce(function (s, o) { return s + orderTotal(o); }, 0);
+  const paidForOrders = orders.reduce(function (s, o) { return s + orderPaid(o.id); }, 0);
+  const avgOrder = orders.length ? ordersValue / orders.length : 0;
+  const paidShare = ordersValue > 0 ? Math.round((paidForOrders / ordersValue) * 100) : 0;
+  return { keys: keys, payments: payments, orders: orders, revenue: revenue, ordersValue: ordersValue, paidForOrders: paidForOrders, avgOrder: avgOrder, paidShare: paidShare };
+}
+
+function reportBarsHTML(keys) {
+  const values = keys.map(paymentsInMonth);
+  const max = Math.max.apply(null, values.concat([1]));
+  const curKey = new Date().getFullYear() + '-' + pad(new Date().getMonth() + 1);
+  let html = '<div class="bars" role="img" aria-label="Oylik tushumlar diagrammasi" style="' + (keys.length > 8 ? 'gap:5px' : '') + '">';
+  keys.forEach(function (key, i) {
+    const val = values[i];
+    const h = Math.round((val / max) * 132) + 10;
+    const parts = key.split('-');
+    const short = MONTHS_SHORT[Number(parts[1]) - 1];
+    const lbl = keys.length > 8 ? short : short + ' ' + parts[0].slice(2);
+    html += '<div class="bar-col' + (key === curKey ? ' current' : '') + '" title="' + lbl + ' ' + parts[0] + ': ' + fmtMoney(val) + '">' +
+      '<span class="bar-val">' + (keys.length > 8 ? fmtShort(val).replace(' mln', 'M').replace(' ming', 'K') : fmtShort(val)) + '</span>' +
+      '<div class="bar" style="height:' + h + 'px;' + (keys.length > 8 ? 'width:min(24px,72%)' : '') + '"></div>' +
+      '<span class="bar-lbl">' + lbl + '</span>' +
+    '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function periodStatusBarsHTML(orders) {
+  const counts = STATUSES.map(function (s) { return { s: s, count: orders.filter(function (o) { return o.status === s.key; }).length }; });
+  const total = orders.length;
+  const max = Math.max.apply(null, counts.map(function (x) { return x.count; }).concat([1]));
+  let html = '<div class="hbar-list">';
+  counts.forEach(function (x) {
+    const w = x.count ? Math.max(5, Math.round((x.count / max) * 100)) : 0;
+    html += '<div class="hbar-row"><span class="hl">' + x.s.label + '</span><div class="hbar-track"><div class="hbar-fill" style="width:' + w + '%;--hc:' + x.s.color + '"></div></div><strong>' + x.count + ' ta</strong></div>';
+  });
+  html += '</div>';
+  html += '<div class="chart-legend" style="margin-top:16px"><span>Jami: <strong>' + total + ' ta buyurtma</strong></span><span style="margin-left:auto">O‘rtacha qiymat: <strong>' + fmtShort(total ? orders.reduce(function (s, o) { return s + orderTotal(o); }, 0) / total : 0) + ' so‘m</strong></span></div>';
+  return html;
+}
+
+function masterPerformance(orders) {
+  return MASTERS.map(function (m) {
+    const list = orders.filter(function (o) { return o.master === m; });
+    const delivered = list.filter(function (o) { return o.status === 'delivered'; });
+    const deliveredSum = delivered.reduce(function (s, o) { return s + orderTotal(o); }, 0);
+    const activeCount = list.length - delivered.length;
+    const donePct = list.length ? Math.round((delivered.length / list.length) * 100) : 0;
+    return { name: m, total: list.length, delivered: delivered.length, active: activeCount, sum: deliveredSum, pct: donePct };
+  }).sort(function (a, b) { return b.sum - a.sum || b.total - a.total; });
+}
+
+function topPartsData(orders) {
+  const map = {};
+  orders.forEach(function (o) {
+    (o.parts || []).forEach(function (row) {
+      const p = getPart(row.partId);
+      if (!p) return;
+      if (!map[p.id]) map[p.id] = { part: p, qty: 0, revenue: 0, orders: 0 };
+      map[p.id].qty += Number(row.qty) || 0;
+      map[p.id].revenue += (Number(row.qty) || 0) * p.salePrice;
+      map[p.id].orders += 1;
+    });
+  });
+  return Object.keys(map).map(function (id) { return map[id]; }).sort(function (a, b) { return b.revenue - a.revenue; }).slice(0, 5);
+}
+
+function renderReports() {
+  const rd = reportData();
+  const deliveredCount = rd.orders.filter(function (o) { return o.status === 'delivered'; }).length;
+  const periodLabels = { '6m': 'Oxirgi 6 oy', 'year': 'Joriy yil', 'all': 'Barcha davr' };
+  let periodOptions = '';
+  Object.keys(periodLabels).forEach(function (k) { periodOptions += '<option value="' + k + '"' + (UI.reportPeriod === k ? ' selected' : '') + '>' + periodLabels[k] + '</option>'; });
+
+  let html = '<div class="page-head">' +
+    '<div><h2>Hisobotlar va tahlil</h2><p>Davr bo‘yicha tushumlar, buyurtmalar holati, ustalar samaradorligi, eng ko‘p ishlatilgan ehtiyot qismlar va qarzdorlik tahlili.</p></div>' +
+    '<div class="page-actions">' +
+      '<button class="btn btn-outline" onclick="exportOrdersCSV()">' + icon('download', 'sm') + 'Buyurtmalar (CSV)</button>' +
+      '<button class="btn btn-primary" onclick="exportPaymentsCSV()">' + icon('download', 'sm') + 'To‘lovlar (CSV)</button>' +
+    '</div>' +
+  '</div>';
+
+  html += '<div class="toolbar">' +
+    '<div class="field" style="flex-direction:row;align-items:center;gap:8px"><label for="reportPeriod" style="white-space:nowrap;font-size:12.5px">Hisobot davri:</label><select class="select" id="reportPeriod" style="min-width:170px">' + periodOptions + '</select></div>' +
+    '<span class="sum-chip">' + icon('calendar') + 'Davr: <strong>' + (rd.keys.length ? monthLabelFromKey(rd.keys[0]) + ' – ' + monthLabelFromKey(rd.keys[rd.keys.length - 1]) : '—') + '</strong></span>' +
+  '</div>';
+
+  html += '<div class="grid-4">' +
+    '<div class="stat-card" style="--stat-soft:var(--green-soft);--stat-color:#15803d"><div class="stat-top"><div class="stat-ico">' + icon('wallet') + '</div></div><div class="stat-label">Davr tushumi</div><div class="stat-value">' + fmtShort(rd.revenue) + ' <small>so‘m</small></div><div class="stat-foot"><span>' + rd.payments.length + ' ta to‘lov operatsiyasi</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--blue-soft);--stat-color:#1d4ed8"><div class="stat-top"><div class="stat-ico">' + icon('wrench') + '</div></div><div class="stat-label">Buyurtmalar soni</div><div class="stat-value">' + rd.orders.length + ' <small>ta</small></div><div class="stat-foot"><span>Shundan ' + deliveredCount + ' tasi topshirilgan</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--primary-soft);--stat-color:var(--primary-600)"><div class="stat-top"><div class="stat-ico">' + icon('chart') + '</div></div><div class="stat-label">O‘rtacha buyurtma qiymati</div><div class="stat-value">' + fmtShort(rd.avgOrder) + ' <small>so‘m</small></div><div class="stat-foot"><span>Davrdagi buyurtmalar bo‘yicha</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--teal-soft);--stat-color:#0f766e"><div class="stat-top"><div class="stat-ico">' + icon('shield') + '</div></div><div class="stat-label">To‘lov qoplanishi</div><div class="stat-value">' + rd.paidShare + ' <small>%</small></div><div class="stat-foot"><span>Buyurtmalar qiymatiga nisbatan</span></div></div>' +
+  '</div>';
+
+  html += '<div class="dash-grid">' +
+    '<div class="card chart-card">' +
+      '<div class="sec-head"><div><h3>Tushumlar dinamikasi</h3><p>' + periodLabels[UI.reportPeriod] + ' bo‘yicha qabul qilingan to‘lovlar</p></div><span class="badge b-green">' + icon('trend-up', 'sm') + fmtShort(rd.revenue) + ' so‘m</span></div>' +
+      reportBarsHTML(rd.keys) +
+      '<div class="chart-legend"><span><span class="legend-dot" style="background:#f97316"></span>Joriy oy</span><span><span class="legend-dot" style="background:#fdba74"></span>Boshqa oylar</span><span style="margin-left:auto">Eng yuqori oy: <strong>' + fmtShort(Math.max.apply(null, rd.keys.map(paymentsInMonth).concat([0]))) + ' so‘m</strong></span></div>' +
+    '</div>' +
+    '<div class="card chart-card">' +
+      '<div class="sec-head"><div><h3>Buyurtmalar holati</h3><p>Tanlangan davrda qabul qilingan buyurtmalar</p></div></div>' +
+      periodStatusBarsHTML(rd.orders) +
+    '</div>' +
+  '</div>';
+
+  const masters = masterPerformance(rd.orders);
+  const topParts = topPartsData(rd.orders);
+  html += '<div class="dash-grid-2">';
+  html += '<div class="card table-card">' +
+    '<div class="sec-head" style="padding:18px 20px 0;margin-bottom:12px"><div><h3>Ustalar samaradorligi</h3><p>Topshirilgan ishlar hajmi va buyurtmalarni yakunlash darajasi</p></div></div>' +
+    '<div class="table-scroll"><table class="data compact" style="min-width:540px"><thead><tr><th>Usta</th><th class="num">Buyurtma</th><th class="num">Topshirilgan</th><th>Bajarilish</th><th class="num">Yakunlangan summa</th></tr></thead><tbody>';
+  masters.forEach(function (m) {
+    html += '<tr><td><div class="entity">' + avatar(m.name) + '<div><div class="cell-main">' + esc(m.name) + '</div><div class="cell-sub">' + m.active + ' ta faol ish</div></div></div></td>' +
+      '<td class="num"><strong>' + m.total + '</strong></td><td class="num">' + m.delivered + '</td>' +
+      '<td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="flex:1"><span style="width:' + m.pct + '%;--pc:var(--green)"></span></div><small style="font-weight:700;width:34px">' + m.pct + '%</small></div></td>' +
+      '<td class="num"><strong>' + fmtNum(m.sum) + ' so‘m</strong></td></tr>';
+  });
+  html += '</tbody></table></div></div>';
+
+  html += '<div class="card card-pad">' +
+    '<div class="sec-head"><div><h3>Eng ko‘p ishlatilgan qismlar</h3><p>Davrdagi buyurtmalarda sarflangan ehtiyot qismlar</p></div></div>';
+  if (!topParts.length) {
+    html += '<div class="empty-state" style="padding:24px 10px"><div class="empty-ico">' + icon('box', 'lg') + '</div><strong>Ma’lumot yo‘q</strong><p>Tanlangan davrda ehtiyot qismlar ishlatilmagan.</p></div>';
+  } else {
+    const maxRev = Math.max.apply(null, topParts.map(function (x) { return x.revenue; }).concat([1]));
+    html += '<div class="low-list">';
+    topParts.forEach(function (x, i) {
+      html += '<div class="low-item" style="align-items:flex-start">' +
+        '<span class="rank ' + (i === 0 ? 'top' : '') + '">' + (i + 1) + '</span>' +
+        '<div class="low-info" style="padding-top:1px"><strong>' + esc(x.part.name) + '</strong><span>' + x.qty + ' ' + esc(x.part.unit) + ' · ' + x.orders + ' ta buyurtmada · ' + esc(x.part.sku) + '</span>' +
+          '<div class="progress" style="margin-top:6px"><span style="width:' + Math.max(6, Math.round((x.revenue / maxRev) * 100)) + '%;--pc:var(--primary)"></span></div></div>' +
+        '<div style="text-align:right;flex:none;padding-top:1px"><div class="cell-main">' + fmtNum(x.revenue) + ' so‘m</div><div class="cell-sub">savdo summasi</div></div>' +
+      '</div>';
+    });
+    html += '</div>';
+  }
+  html += '</div></div>';
+
+  const debtors = DB.clients.map(function (c) { return { client: c, debt: clientDebt(c.id), orders: clientOrders(c.id).filter(function (o) { return orderDebt(o) > 0; }) }; })
+    .filter(function (x) { return x.debt > 0; }).sort(function (a, b) { return b.debt - a.debt; });
+  const debtTotal = debtors.reduce(function (s, x) { return s + x.debt; }, 0);
+  const maxDebt = Math.max.apply(null, debtors.map(function (x) { return x.debt; }).concat([1]));
+  html += '<div class="card table-card" style="margin-top:16px">' +
+    '<div class="sec-head" style="padding:18px 20px 0;margin-bottom:12px"><div><h3>Qarzdorlik reyestri</h3><p>To‘lanmagan buyurtmalari mavjud mijozlar (barcha davrlar bo‘yicha)</p></div><span class="badge b-red">' + icon('card', 'sm') + 'Jami: ' + fmtMoney(debtTotal) + '</span></div>' +
+    '<div class="table-scroll"><table class="data" style="min-width:720px"><thead><tr><th>Mijoz</th><th>Telefon</th><th class="num">Qarzdor buyurtmalar</th><th>Qarz ulushi</th><th class="num">Jami qarz</th></tr></thead><tbody>';
+  if (!debtors.length) {
+    html += '<tr><td colspan="5"><div class="empty-state" style="padding:24px 10px"><strong>Qarzdor mijozlar yo‘q</strong><p>Barcha buyurtmalar to‘liq to‘langan.</p></div></td></tr>';
+  } else {
+    debtors.forEach(function (x) {
+      html += '<tr style="cursor:pointer" onclick="navigate(\'clients\',function(){openClientDetail(\'' + esc(x.client.id) + '\')})">' +
+        '<td><div class="entity">' + avatar(x.client.fullName) + '<div><div class="cell-main">' + esc(x.client.fullName) + '</div><div class="cell-sub">' + esc(x.client.id) + '</div></div></div></td>' +
+        '<td>' + esc(x.client.phone) + '</td>' +
+        '<td class="num"><strong>' + x.orders.length + ' ta</strong></td>' +
+        '<td><div class="progress" style="width:140px"><span style="width:' + Math.max(8, Math.round((x.debt / maxDebt) * 100)) + '%;--pc:var(--red)"></span></div></td>' +
+        '<td class="num"><strong style="color:var(--red)">' + fmtNum(x.debt) + ' so‘m</strong></td></tr>';
+    });
+  }
+  html += '</tbody></table></div>';
+  html += '<div class="pagination-note">Eslatma: qarzdorlik ko‘rsatkichi barcha davrlardagi to‘lanmagan buyurtmalar asosida hisoblanadi.</div></div>';
+
+  setPageHTML(html);
+  const rp = document.getElementById('reportPeriod');
+  if (rp) rp.addEventListener('change', function () { UI.reportPeriod = rp.value; renderReports(); });
+}
+
+/* ---------- CSV eksport ---------- */
+function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 500);
+}
+function exportOrdersCSV() {
+  const rd = reportData();
+  const list = rd.orders.slice().sort(function (a, b) { return String(a.acceptedAt).localeCompare(String(b.acceptedAt)); });
+  const rows = [['Buyurtma ID', 'Qabul sanasi', 'Muddat', 'Mijoz', 'Telefon', 'Avtomobil', 'Davlat raqami', 'Usta', 'Muhimlik', 'Holat', 'Ish haqi (so‘m)', 'Ehtiyot qismlar (so‘m)', 'Jami (so‘m)', 'To‘langan (so‘m)', 'Qarz (so‘m)', 'Tavsif']];
+  list.forEach(function (o) {
+    const c = getClient(o.clientId); const v = getVehicle(o.vehicleId);
+    rows.push([o.id, o.acceptedAt, o.deadline, c ? c.fullName : '', c ? c.phone : '', v ? v.brand + ' ' + v.model : '', v ? v.plate : '', o.master, (PRIORITIES[o.priority] || PRIORITIES.medium).label, statusInfo(o.status).label, o.laborCost, orderPartsCost(o), orderTotal(o), orderPaid(o.id), orderDebt(o), o.description]);
+  });
+  const csv = '\uFEFF' + rows.map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');
+  downloadFile('buyurtmalar_' + todayISO() + '.csv', csv, 'text/csv;charset=utf-8');
+  toast(list.length + ' ta buyurtma CSV faylga eksport qilindi.');
+}
+function exportPaymentsCSV() {
+  const rd = reportData();
+  const list = rd.payments.slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  const rows = [['Chek raqami', 'To‘lov sanasi', 'Buyurtma ID', 'Mijoz', 'Avtomobil', 'To‘lov usuli', 'Summa (so‘m)', 'Izoh']];
+  list.forEach(function (p) {
+    const o = getOrder(p.orderId); const c = o ? getClient(o.clientId) : null; const v = o ? getVehicle(o.vehicleId) : null;
+    rows.push([p.id, p.date, p.orderId, c ? c.fullName : '', v ? v.brand + ' ' + v.model + ' · ' + v.plate : '', (PAY_METHODS[p.method] || PAY_METHODS.cash).label, p.amount, p.note || '']);
+  });
+  const csv = '\uFEFF' + rows.map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');
+  downloadFile('tolovlar_' + todayISO() + '.csv', csv, 'text/csv;charset=utf-8');
+  toast(list.length + ' ta to‘lov CSV faylga eksport qilindi.');
+}
+
+
 /* ---------- Ilovani ishga tushirish ---------- */
 function bindGlobalEvents() {
   const menuBtn = document.getElementById('menuBtn');
