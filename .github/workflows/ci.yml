@@ -1,0 +1,79 @@
+name: CI — AutoServis sifat darvozasi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tekshiruv:
+    name: HTML va JavaScript tekshiruvi
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repozitoriyni olish
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 muhitini o‘rnatish
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: index.html mavjudligi va hajmini tekshirish
+        run: |
+          test -f index.html
+          SIZE=$(wc -c < index.html)
+          echo "index.html hajmi: $SIZE bayt"
+          test "$SIZE" -gt 150000
+          echo "Fayl hajmi yetarli."
+
+      - name: Ilova JavaScript sintaksisini tekshirish
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const match = html.match(/<script>([\s\S]*?)<\/script>/);
+          if (!match) throw new Error('Inline script topilmadi');
+          fs.writeFileSync('app.check.js', match[1]);
+          console.log('Script ajratildi:', match[1].split('\n').length, 'qator');
+          NODE
+          node --check app.check.js
+          rm app.check.js
+          echo "JavaScript sintaksisi to‘g‘ri."
+
+      - name: HTML tuzilmasi va majburiy bo‘limlarni tekshirish
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const required = [
+            '<!DOCTYPE html>', '<html lang="uz">', 'name="viewport"', 'id="mainNav"',
+            'data-nav="dashboard"', 'data-nav="clients"', 'data-nav="vehicles"',
+            'data-nav="repairs"', 'data-nav="parts"', 'data-nav="payments"',
+            'data-nav="reports"', 'data-nav="settings"',
+            'const DB_KEY', 'function seedDatabase', 'function openOrderDetail',
+            'function openReceipt', 'function exportBackup', 'function renderReports'
+          ];
+          const missing = required.filter(item => !html.includes(item));
+          if (missing.length) { console.error('Yetishmayotgan qismlar:', missing); process.exit(1); }
+          console.log('Majburiy bo‘limlar joyida:', required.length + '/' + required.length);
+          NODE
+
+      - name: Tashqi CDN bog‘liqliklari yo‘qligini tekshirish
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const external = html.match(/<(?:script|link)\b[^>]*(?:src|href)=["']https?:\/\/[^"']+["']/gi) || [];
+          if (external.length) { console.error('Tashqi bog‘liqlik topildi:', external); process.exit(1); }
+          console.log('Tashqi CDN yo‘q — ilova mustaqil (offline) ishlaydi.');
+          NODE
+
+      - name: README fayli mavjudligini tekshirish
+        run: |
+          test -s README.md
+          echo "README.md joyida."
