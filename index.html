@@ -2471,6 +2471,237 @@ function deleteOrder(id) {
 }
 
 
+/* ---------- Ehtiyot qismlar ombori ---------- */
+function filteredParts() {
+  const q = UI.partSearch.trim().toLowerCase();
+  return DB.parts.filter(function (p) {
+    if (UI.partCategory !== 'all' && p.category !== UI.partCategory) return false;
+    if (UI.partLowOnly && Number(p.stock) > Number(p.minStock)) return false;
+    if (!q) return true;
+    return (p.name + ' ' + p.sku + ' ' + p.category + ' ' + (p.supplier || '')).toLowerCase().indexOf(q) !== -1;
+  });
+}
+
+function partsTableHTML() {
+  const list = filteredParts();
+  let html = '<div class="table-scroll"><table class="data" style="min-width:980px"><thead><tr>' +
+    '<th>Ehtiyot qismi</th><th>Holati</th><th class="num">Ombordagi qoldiq</th><th class="num">Tannarx</th><th class="num">Sotish narxi</th><th>Yetkazib beruvchi</th><th class="actions">Amallar</th>' +
+  '</tr></thead><tbody>';
+  if (!list.length) {
+    html += '<tr><td colspan="7"><div class="empty-state"><div class="empty-ico">' + icon('box', 'lg') + '</div><strong>Ehtiyot qismi topilmadi</strong><p>Qidiruv yoki filtr shartlarini o‘zgartirib ko‘ring.</p><button class="btn btn-outline btn-sm" onclick="resetPartsFilter()">Filtrlarni tozalash</button></div></td></tr>';
+  } else {
+    list.forEach(function (p) {
+      const state = stockState(p);
+      const minRef = Math.max(1, Number(p.minStock) * 2);
+      const pct = Math.max(4, Math.min(100, Math.round((Number(p.stock) / minRef) * 100)));
+      const barColor = state.cls === 'out' ? '#dc2626' : (state.badge === 'b-amber' ? '#d97706' : '#16a34a');
+      html += '<tr>' +
+        '<td><div class="entity"><div class="avatar ' + (state.cls === 'out' ? 'av-rose' : (state.badge === 'b-amber' ? 'av-amber' : 'av-blue')) + '">' + icon('box', 'sm') + '</div><div><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub"><span style="font-family:var(--mono)">' + esc(p.sku) + '</span> · ' + esc(p.category) + '</div></div></div></td>' +
+        '<td><span class="badge ' + state.badge + '"><span class="dot"></span>' + state.label + '</span></td>' +
+        '<td class="num"><div class="cell-main">' + p.stock + ' ' + esc(p.unit) + '</div><div class="progress" style="margin:6px 0 0 auto;width:92px"><span style="width:' + pct + '%;--pc:' + barColor + '"></span></div><div class="cell-sub">Minimal: ' + p.minStock + ' ' + esc(p.unit) + '</div></td>' +
+        '<td class="num">' + fmtNum(p.purchasePrice) + ' so‘m</td>' +
+        '<td class="num"><div class="cell-main">' + fmtNum(p.salePrice) + ' so‘m</div><div class="cell-sub">USTAMA: ' + (p.purchasePrice > 0 ? Math.round(((p.salePrice - p.purchasePrice) / p.purchasePrice) * 100) : 0) + '%</div></td>' +
+        '<td><div style="max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(p.supplier || '') + '">' + esc(p.supplier || '—') + '</div></td>' +
+        '<td class="actions"><button class="btn btn-soft btn-sm" title="Ombor kirimi" onclick="openStockInForm(\'' + esc(p.id) + '\')">' + icon('plus', 'sm') + 'Kirim</button>' +
+        '<button class="btn-icon" title="Tahrirlash" onclick="openPartForm(\'' + esc(p.id) + '\')">' + icon('edit', 'sm') + '</button>' +
+        '<button class="btn-icon danger" title="O‘chirish" onclick="deletePart(\'' + esc(p.id) + '\')">' + icon('trash', 'sm') + '</button></td>' +
+      '</tr>';
+    });
+  }
+  html += '</tbody></table></div>';
+  html += '<div class="pagination-note">Jami ' + DB.parts.length + ' ta pozitsiyadan ' + list.length + ' tasi ko‘rsatilmoqda · Ombordagi jami birliklar: ' + fmtNum(DB.parts.reduce(function (s, p) { return s + Number(p.stock); }, 0)) + '</div>';
+  return html;
+}
+
+function resetPartsFilter() {
+  UI.partSearch = '';
+  UI.partCategory = 'all';
+  UI.partLowOnly = false;
+  renderPage();
+}
+
+function updatePartsTable() {
+  const wrap = document.getElementById('partsTableWrap');
+  if (wrap) wrap.innerHTML = partsTableHTML();
+  const lowChip = document.getElementById('partLowChip');
+  if (lowChip) lowChip.classList.toggle('active', UI.partLowOnly);
+}
+
+function renderParts() {
+  const low = lowStockParts();
+  const out = DB.parts.filter(function (p) { return Number(p.stock) <= 0; });
+  const stockValue = DB.parts.reduce(function (s, p) { return s + Number(p.stock) * Number(p.purchasePrice); }, 0);
+  const stockUnits = DB.parts.reduce(function (s, p) { return s + Number(p.stock); }, 0);
+  let html = '<div class="page-head">' +
+    '<div><h2>Ehtiyot qismlar ombori</h2><p>Zaxiralar qoldig‘i, tannarx va sotish narxlarini nazorat qiling. Buyurtmaga qo‘shilgan qismlar ombordan avtomatik chegiriladi.</p></div>' +
+    '<div class="page-actions"><button class="btn btn-primary" onclick="openPartForm()">' + icon('plus') + 'Yangi ehtiyot qismi</button></div>' +
+  '</div>';
+  html += '<div class="grid-4">' +
+    '<div class="stat-card" style="--stat-soft:var(--blue-soft);--stat-color:#1d4ed8"><div class="stat-top"><div class="stat-ico">' + icon('box') + '</div></div><div class="stat-label">Ombor pozitsiyalari</div><div class="stat-value">' + DB.parts.length + ' <small>nom</small></div><div class="stat-foot"><span>Jami ' + fmtNum(stockUnits) + ' birlik zaxira</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--green-soft);--stat-color:#15803d"><div class="stat-top"><div class="stat-ico">' + icon('wallet') + '</div></div><div class="stat-label">Ombor qiymati (tannarx)</div><div class="stat-value">' + fmtShort(stockValue) + ' <small>so‘m</small></div><div class="stat-foot"><span>Qoldiqlar tannarxi bo‘yicha</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--amber-soft);--stat-color:#b45309"><div class="stat-top"><div class="stat-ico">' + icon('alert') + '</div></div><div class="stat-label">Kam qolgan pozitsiyalar</div><div class="stat-value">' + low.length + ' <small>ta</small></div><div class="stat-foot"><span>Minimal qoldiqdan past</span></div></div>' +
+    '<div class="stat-card" style="--stat-soft:var(--red-soft);--stat-color:#b91c1c"><div class="stat-top"><div class="stat-ico">' + icon('x') + '</div></div><div class="stat-label">Tugagan pozitsiyalar</div><div class="stat-value">' + out.length + ' <small>ta</small></div><div class="stat-foot"><span>Zudlik bilan buyurtma qilish kerak</span></div></div>' +
+  '</div>';
+  let catOptions = '<option value="all">Barcha kategoriyalar</option>';
+  PART_CATEGORIES.forEach(function (c) { catOptions += '<option value="' + esc(c) + '"' + (UI.partCategory === c ? ' selected' : '') + '>' + esc(c) + '</option>'; });
+  html += '<div class="toolbar">' +
+    '<div class="search-box">' + icon('search', 'sm') + '<input type="search" id="partSearchInput" placeholder="Nomi, SKU yoki yetkazib beruvchi..." value="' + esc(UI.partSearch) + '" autocomplete="off"></div>' +
+    '<select class="select" id="partCategoryFilter" aria-label="Kategoriya bo‘yicha filtrlash">' + catOptions + '</select>' +
+    '<label class="check-chip' + (UI.partLowOnly ? ' active' : '') + '" id="partLowChip"><input type="checkbox" id="partLowOnly"' + (UI.partLowOnly ? ' checked' : '') + '>Faqat kam qolganlar</label>' +
+    '<span class="toolbar-spacer"></span>' +
+    '<button class="btn btn-ghost btn-sm" onclick="resetPartsFilter()">' + icon('refresh', 'sm') + 'Filtrlarni tozalash</button>' +
+  '</div>';
+  html += '<div id="partsTableWrap" class="table-card">' + partsTableHTML() + '</div>';
+  setPageHTML(html);
+  const search = document.getElementById('partSearchInput');
+  if (search) search.addEventListener('input', function () { UI.partSearch = search.value; updatePartsTable(); });
+  const cat = document.getElementById('partCategoryFilter');
+  if (cat) cat.addEventListener('change', function () { UI.partCategory = cat.value; updatePartsTable(); });
+  const lowEl = document.getElementById('partLowOnly');
+  if (lowEl) lowEl.addEventListener('change', function () { UI.partLowOnly = lowEl.checked; updatePartsTable(); });
+}
+
+function openStockInForm(partId) {
+  const p = getPart(partId);
+  if (!p) { toast('Ehtiyot qismi topilmadi.', 'error'); return; }
+  const defaultQty = Math.max(1, Number(p.minStock) * 2 - Number(p.stock));
+  const body = '<form id="stockInForm" onsubmit="return submitStockIn(event,\'' + esc(p.id) + '\')" novalidate>' +
+    '<div class="form-error hidden"></div>' +
+    '<div class="card card-pad" style="box-shadow:none;background:var(--surface-2);margin-bottom:14px">' +
+      '<div class="entity"><div class="avatar av-blue">' + icon('box', 'sm') + '</div><div><div class="cell-main">' + esc(p.name) + '</div><div class="cell-sub">' + esc(p.sku) + ' · Hozirgi qoldiq: ' + p.stock + ' ' + esc(p.unit) + ' · Minimal: ' + p.minStock + ' ' + esc(p.unit) + '</div></div></div>' +
+    '</div>' +
+    '<div class="form-grid">' +
+      '<div class="field"><label for="stockInQty">Kirim miqdori <span class="hint">majburiy</span></label><div class="input-group"><input class="input" id="stockInQty" type="number" min="1" step="1" value="' + defaultQty + '"><span class="input-suffix">' + esc(p.unit) + '</span></div></div>' +
+      '<div class="field"><label for="stockInNote">Izoh</label><input class="input" id="stockInNote" placeholder="Masalan: yetkazib beruvchidan partiya" maxlength="120"></div>' +
+      '<div class="field span-2"><div class="part-total-bar" style="margin-top:0"><span>Kirimdan keyingi qoldiq: <strong id="stockAfter" style="font-size:14px">' + (Number(p.stock) + defaultQty) + ' ' + esc(p.unit) + '</strong></span><span>Partiya tannarxi: <strong id="stockCost" style="font-size:14px">' + fmtNum(defaultQty * p.purchasePrice) + ' so‘m</strong></span></div></div>' +
+    '</div>' +
+  '</form>';
+  const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
+    '<button type="submit" form="stockInForm" class="btn btn-primary">' + icon('plus', 'sm') + 'Ombor kirimini qayd etish</button>';
+  openModal({ title: 'Ombor kirimi', subtitle: p.id + ' · ' + p.name, body: body, footer: footer, onMount: function (root) {
+    const qty = root.querySelector('#stockInQty');
+    if (qty) qty.addEventListener('input', function () {
+      const add = Math.max(0, Number(qty.value) || 0);
+      const after = document.getElementById('stockAfter');
+      const cost = document.getElementById('stockCost');
+      if (after) after.textContent = (Number(p.stock) + add) + ' ' + p.unit;
+      if (cost) cost.textContent = fmtNum(add * p.purchasePrice) + ' so‘m';
+    });
+  }});
+}
+
+function submitStockIn(e, partId) {
+  e.preventDefault();
+  const form = e.target;
+  const p = getPart(partId);
+  if (!p) { toast('Ehtiyot qismi topilmadi.', 'error'); return false; }
+  const qty = Number(form.querySelector('#stockInQty').value);
+  const note = form.querySelector('#stockInNote').value.trim();
+  if (!Number.isInteger(qty) || qty < 1 || qty > 1000000) {
+    form.querySelector('#stockInQty').classList.add('invalid');
+    showFormError('stockInForm', 'Kirim miqdorini 1 yoki undan katta butun son qilib kiriting.');
+    return false;
+  }
+  p.stock = Number(p.stock) + qty;
+  if (note) p.lastStockNote = note;
+  saveDB();
+  closeModal();
+  toast('“' + p.name + '” omboriga ' + qty + ' ' + p.unit + ' kirim qilindi.');
+  renderPage();
+  return false;
+}
+
+function openPartForm(id) {
+  const existing = id ? getPart(id) : null;
+  const p = existing || { name: '', sku: '', category: 'Dvigatel', unit: 'dona', stock: 0, minStock: 4, purchasePrice: 0, salePrice: 0, supplier: '' };
+  let catOptions = '';
+  PART_CATEGORIES.forEach(function (c) { catOptions += '<option value="' + esc(c) + '"' + (c === p.category ? ' selected' : '') + '>' + esc(c) + '</option>'; });
+  let unitOptions = '';
+  PART_UNITS.forEach(function (u) { unitOptions += '<option value="' + esc(u) + '"' + (u === p.unit ? ' selected' : '') + '>' + esc(u) + '</option>'; });
+  const body = '<form id="partForm" onsubmit="return submitPartForm(event,\'' + esc(id || '') + '\')" novalidate>' +
+    '<div class="form-error hidden"></div>' +
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="partName">Ehtiyot qismi nomi <span class="hint">majburiy</span></label><input class="input" id="partName" value="' + esc(p.name) + '" placeholder="Masalan: Old tormoz kolodkalari" maxlength="80" autocomplete="off"></div>' +
+      '<div class="field"><label for="partSku">SKU / artikul <span class="hint">majburiy</span></label><input class="input" id="partSku" value="' + esc(p.sku) + '" placeholder="BRK-001" maxlength="20" autocomplete="off" style="font-family:var(--mono);font-size:12.5px;text-transform:uppercase"></div>' +
+      '<div class="field"><label for="partCategory">Kategoriya</label><select class="select" id="partCategory">' + catOptions + '</select></div>' +
+      '<div class="field"><label for="partUnit">O‘lchov birligi</label><select class="select" id="partUnit">' + unitOptions + '</select></div>' +
+      '<div class="field"><label for="partSupplier">Yetkazib beruvchi</label><input class="input" id="partSupplier" value="' + esc(p.supplier || '') + '" placeholder="Masalan: UzAuto Parts" maxlength="60" autocomplete="off"></div>' +
+      '<div class="field"><label for="partStock">Ombordagi qoldiq</label><input class="input" id="partStock" type="number" min="0" step="1" value="' + p.stock + '"></div>' +
+      '<div class="field"><label for="partMinStock">Minimal qoldiq</label><input class="input" id="partMinStock" type="number" min="0" step="1" value="' + p.minStock + '"></div>' +
+      '<div class="field"><label for="partPurchase">Tannarx (kelish narxi)</label><div class="input-group"><input class="input" id="partPurchase" type="number" min="0" step="1000" value="' + p.purchasePrice + '"><span class="input-suffix">so‘m</span></div></div>' +
+      '<div class="field"><label for="partSale">Sotish narxi (mijozga)</label><div class="input-group"><input class="input" id="partSale" type="number" min="0" step="1000" value="' + p.salePrice + '"><span class="input-suffix">so‘m</span></div></div>' +
+    '</div>' +
+  '</form>';
+  const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
+    '<button type="submit" form="partForm" class="btn btn-primary">' + icon('check', 'sm') + (existing ? 'O‘zgarishlarni saqlash' : 'Ehtiyot qismini qo‘shish') + '</button>';
+  openModal({ title: existing ? 'Ehtiyot qismini tahrirlash' : 'Yangi ehtiyot qismi', subtitle: existing ? existing.id + ' · ' + existing.sku : 'Ombor kartasini to‘ldiring', body: body, footer: footer, size: 'lg' });
+}
+
+function submitPartForm(e, id) {
+  e.preventDefault();
+  const form = e.target;
+  const name = form.querySelector('#partName').value.trim().replace(/\s+/g, ' ');
+  const sku = form.querySelector('#partSku').value.trim().toUpperCase();
+  const category = form.querySelector('#partCategory').value;
+  const unit = form.querySelector('#partUnit').value;
+  const supplier = form.querySelector('#partSupplier').value.trim();
+  const stock = Number(form.querySelector('#partStock').value);
+  const minStock = Number(form.querySelector('#partMinStock').value);
+  const purchasePrice = Number(form.querySelector('#partPurchase').value);
+  const salePrice = Number(form.querySelector('#partSale').value);
+  const bad = [];
+  let msg = '';
+
+  if (name.length < 3) { bad.push('partName'); msg = msg || 'Ehtiyot qismi nomini kiriting (kamida 3 ta belgi).'; }
+  if (sku.length < 3) { bad.push('partSku'); msg = msg || 'SKU / artikulni kiriting (kamida 3 ta belgi).'; }
+  const dupSku = DB.parts.some(function (p) { return p.id !== id && p.sku.toUpperCase() === sku; });
+  if (!bad.length && dupSku) { bad.push('partSku'); msg = 'Bu SKU allaqachon boshqa ehtiyot qismiga biriktirilgan.'; }
+  if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) { bad.push('partStock'); msg = msg || 'Ombordagi qoldiqni 0 yoki undan katta butun son qilib kiriting.'; }
+  if (!Number.isInteger(minStock) || minStock < 0 || minStock > 100000) { bad.push('partMinStock'); msg = msg || 'Minimal qoldiqni 0 yoki undan katta butun son qilib kiriting.'; }
+  if (!Number.isFinite(purchasePrice) || purchasePrice < 0) { bad.push('partPurchase'); msg = msg || 'Tannarxni to‘g‘ri kiriting.'; }
+  if (!Number.isFinite(salePrice) || salePrice < 0) { bad.push('partSale'); msg = msg || 'Sotish narxini to‘g‘ri kiriting.'; }
+  if (bad.length) { markInvalid(form, bad); showFormError('partForm', msg); return false; }
+
+  const data = { name: name, sku: sku, category: category, unit: unit, supplier: supplier, stock: stock, minStock: minStock, purchasePrice: purchasePrice, salePrice: salePrice };
+  if (id) {
+    const p = getPart(id);
+    if (!p) { toast('Ehtiyot qismi topilmadi.', 'error'); return false; }
+    Object.assign(p, data);
+    saveDB();
+    closeModal();
+    toast('Ehtiyot qismi ma’lumotlari yangilandi.');
+  } else {
+    DB.parts.push(Object.assign({ id: nextCode('P', DB.parts, 3), createdAt: todayISO() }, data));
+    saveDB();
+    closeModal();
+    toast('Yangi ehtiyot qismi omborga qo‘shildi.');
+  }
+  renderPage();
+  return false;
+}
+
+function deletePart(id) {
+  const p = getPart(id);
+  if (!p) return;
+  const usedBy = DB.orders.filter(function (o) { return (o.parts || []).some(function (row) { return row.partId === id; }); });
+  if (usedBy.length) {
+    toast('“' + p.name + '” ' + usedBy.length + ' ta buyurtmada ishlatilgan, shuning uchun o‘chirilmaydi. Tarixni saqlash uchun uni o‘chirmasdan qoldiring.', 'error');
+    return;
+  }
+  confirmDialog({
+    title: 'Ehtiyot qismi o‘chirilsinmi?',
+    message: '“' + p.name + '” (' + p.sku + ') ombor kartasi butunlay o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.',
+    confirmText: 'Ha, o‘chirish',
+    onConfirm: function () {
+      DB.parts = DB.parts.filter(function (x) { return x.id !== id; });
+      saveDB();
+      toast('Ehtiyot qismi o‘chirildi.');
+      renderPage();
+    }
+  });
+}
+
+
 /* ---------- Ilovani ishga tushirish ---------- */
 function bindGlobalEvents() {
   const menuBtn = document.getElementById('menuBtn');
