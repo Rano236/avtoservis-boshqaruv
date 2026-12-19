@@ -1747,6 +1747,730 @@ function deleteClient(id) {
 }
 
 
+/* ---------- Avtomobillar ---------- */
+function filteredVehicles() {
+  const q = UI.vehicleSearch.trim().toLowerCase();
+  return DB.vehicles.filter(function (v) {
+    if (!q) return true;
+    return (v.brand + ' ' + v.model + ' ' + v.plate + ' ' + v.year + ' ' + (v.color || '') + ' ' + (v.vin || '') + ' ' + nameOfClient(v.clientId)).toLowerCase().indexOf(q) !== -1;
+  });
+}
+
+function vehicleLastVisit(vehicleId) {
+  const orders = vehicleOrders(vehicleId);
+  return orders.length ? orders[0] : null;
+}
+
+function vehiclesTableHTML() {
+  const list = filteredVehicles();
+  let html = '<div class="table-scroll"><table class="data" style="min-width:960px"><thead><tr>' +
+    '<th>Avtomobil</th><th>Davlat raqami</th><th>Egasi</th><th class="num">Yurgan masofasi</th><th>Oxirgi tashrif</th><th class="actions">Amallar</th>' +
+  '</tr></thead><tbody>';
+  if (!list.length) {
+    html += '<tr><td colspan="6"><div class="empty-state"><div class="empty-ico">' + icon('car', 'lg') + '</div><strong>Avtomobil topilmadi</strong><p>' + (UI.vehicleSearch ? '“' + esc(UI.vehicleSearch) + '” bo‘yicha mos avtomobil yo‘q.' : 'Hozircha avtomobillar qo‘shilmagan.') + '</p>' + (UI.vehicleSearch ? '' : '<button class="btn btn-primary btn-sm" onclick="openVehicleForm()">' + icon('plus', 'sm') + 'Yangi avtomobil</button>') + '</div></td></tr>';
+  } else {
+    list.forEach(function (v) {
+      const last = vehicleLastVisit(v.id);
+      const active = vehicleOrders(v.id).some(function (o) { return o.status !== 'delivered'; });
+      html += '<tr style="cursor:pointer" onclick="openVehicleDetail(\'' + esc(v.id) + '\')">' +
+        '<td><div class="entity"><div class="avatar av-blue car-av">' + icon('car', 'sm') + '</div><div><div class="cell-main">' + esc(v.brand + ' ' + v.model) + '</div><div class="cell-sub">' + v.year + ' · ' + esc(v.color || 'Rang ko‘rsatilmagan') + ' · ' + esc(v.id) + '</div></div></div></td>' +
+        '<td><span class="plate">' + esc(v.plate) + '</span><div class="cell-sub" style="font-family:var(--mono);font-size:10.5px;margin-top:4px">' + esc(v.vin ? v.vin.slice(0, 8) + '…' : 'VIN kiritilmagan') + '</div></td>' +
+        '<td><div class="cell-main">' + esc(nameOfClient(v.clientId)) + '</div><div class="cell-sub">' + esc((getClient(v.clientId) || {}).phone || '') + '</div></td>' +
+        '<td class="num"><div class="cell-main">' + fmtNum(v.mileage) + ' km</div></td>' +
+        '<td>' + (last ? '<div class="cell-main" style="font-size:12.5px">' + fmtDate(last.acceptedAt) + '</div><div class="cell-sub">' + statusBadge(last.status) + '</div>' : '<span class="badge b-slate">Tashrif bo‘lmagan</span>') + '</td>' +
+        '<td class="actions"><button class="btn-icon" title="Ko‘rish" onclick="event.stopPropagation();openVehicleDetail(\'' + esc(v.id) + '\')">' + icon('eye', 'sm') + '</button>' +
+        '<button class="btn-icon" title="Tahrirlash" onclick="event.stopPropagation();openVehicleForm(\'' + esc(v.id) + '\')">' + icon('edit', 'sm') + '</button>' +
+        '<button class="btn-icon danger" title="O‘chirish" onclick="event.stopPropagation();deleteVehicle(\'' + esc(v.id) + '\')">' + icon('trash', 'sm') + '</button></td>' +
+      '</tr>';
+    });
+  }
+  html += '</tbody></table></div>';
+  html += '<div class="pagination-note">Jami ' + DB.vehicles.length + ' ta avtomobildan ' + list.length + ' tasi ko‘rsatilmoqda</div>';
+  return html;
+}
+
+function renderVehicles() {
+  const inService = DB.vehicles.filter(function (v) { return vehicleOrders(v.id).some(function (o) { return o.status !== 'delivered'; }); }).length;
+  const brands = new Set(DB.vehicles.map(function (v) { return v.brand; })).size;
+  let html = '<div class="page-head">' +
+    '<div><h2>Avtomobillar hisobi</h2><p>Servisga kelgan avtomobillar, davlat raqamlari, egalari va xizmat tarixini yuritish.</p></div>' +
+    '<div class="page-actions"><button class="btn btn-primary" onclick="openVehicleForm()">' + icon('plus') + 'Yangi avtomobil</button></div>' +
+  '</div>';
+  html += '<div class="board-summary">' +
+    '<span class="sum-chip">' + icon('car') + 'Jami avtomobil: <strong>' + DB.vehicles.length + '</strong></span>' +
+    '<span class="sum-chip">' + icon('wrench') + 'Servisda: <strong>' + inService + '</strong></span>' +
+    '<span class="sum-chip">' + icon('shield') + 'Brendlar: <strong>' + brands + ' ta</strong></span>' +
+  '</div>';
+  html += '<div class="toolbar">' +
+    '<div class="search-box">' + icon('search', 'sm') + '<input type="search" id="vehicleSearchInput" placeholder="Brend, model, davlat raqami yoki egasi..." value="' + esc(UI.vehicleSearch) + '" autocomplete="off"></div>' +
+  '</div>';
+  html += '<div id="vehiclesTableWrap" class="table-card">' + vehiclesTableHTML() + '</div>';
+  setPageHTML(html);
+  const input = document.getElementById('vehicleSearchInput');
+  if (input) input.addEventListener('input', function () {
+    UI.vehicleSearch = input.value;
+    const wrap = document.getElementById('vehiclesTableWrap');
+    if (wrap) wrap.innerHTML = vehiclesTableHTML();
+  });
+}
+
+function openVehicleDetail(id) {
+  const v = getVehicle(id);
+  if (!v) { toast('Avtomobil topilmadi.', 'error'); return; }
+  const owner = getClient(v.clientId);
+  const orders = vehicleOrders(id);
+  const totalSum = orders.reduce(function (s, o) { return s + orderTotal(o); }, 0);
+  const active = orders.filter(function (o) { return o.status !== 'delivered'; }).length;
+  let body = '<div class="detail-grid">';
+  body += '<div>' +
+    '<div class="section-label">Avtomobil pasporti</div>' +
+    '<div class="info-list">' +
+      '<div class="entity" style="margin-bottom:4px"><div class="avatar av-blue car-av">' + icon('car', 'lg') + '</div><div><div class="cell-main" style="font-size:16px">' + esc(v.brand + ' ' + v.model + ' · ' + v.year) + '</div><div class="cell-sub">Avtomobil ID: ' + esc(v.id) + '</div></div></div>' +
+      '<div class="info-row">' + icon('shield', 'sm') + '<div><span class="ir-label">Davlat raqami</span><strong><span class="plate">' + esc(v.plate) + '</span></strong></div></div>' +
+      '<div class="info-row">' + icon('file', 'sm') + '<div><span class="ir-label">VIN (kuzov raqami)</span><span class="ir-val" style="font-family:var(--mono);font-size:12px">' + esc(v.vin || 'Kiritilmagan') + '</span></div></div>' +
+      '<div class="info-row">' + icon('info', 'sm') + '<div><span class="ir-label">Rangi va yurgan masofasi</span><span class="ir-val">' + esc(v.color || '—') + ' · ' + fmtNum(v.mileage) + ' km</span></div></div>' +
+    '</div>' +
+  '</div>';
+  body += '<div>' +
+    '<div class="section-label">Egasi</div>' +
+    '<div class="card card-pad" style="box-shadow:none;padding:14px;cursor:pointer" onclick="closeModal();openClientDetail(\'' + esc(v.clientId) + '\')">' +
+      '<div class="entity">' + avatar(owner ? owner.fullName : '?') + '<div><div class="cell-main">' + esc(owner ? owner.fullName : 'Noma’lum mijoz') + '</div><div class="cell-sub">' + esc(owner ? owner.phone : '') + '</div></div></div>' +
+    '</div>' +
+    '<div class="mini-stats" style="grid-template-columns:repeat(3,1fr);margin-top:10px">' +
+      '<div class="mini-stat"><span>Buyurtmalar</span><strong>' + orders.length + ' ta</strong></div>' +
+      '<div class="mini-stat"><span>Faol</span><strong>' + active + ' ta</strong></div>' +
+      '<div class="mini-stat"><span>Jami summa</span><strong>' + fmtShort(totalSum) + '</strong></div>' +
+    '</div>' +
+  '</div></div>';
+
+  body += '<div class="section-label" style="margin-top:18px">Xizmat tarixi (' + orders.length + ' ta)</div>';
+  if (!orders.length) {
+    body += '<div class="empty-state" style="padding:18px 10px;border:1px dashed var(--line);border-radius:12px"><strong>Xizmat tarixi bo‘sh</strong><p>Bu avtomobil uchun hali ta’mirlash buyurtmasi yaratilmagan.</p></div>';
+  } else {
+    orders.slice(0, 8).forEach(function (o) {
+      const debt = orderDebt(o);
+      body += '<div class="history-item" onclick="closeModal();openOrderDetail(\'' + esc(o.id) + '\')">' +
+        '<div class="hi-main"><div class="hi-title">' + esc(o.id) + ' · ' + esc(o.master) + '</div><div class="hi-sub">' + fmtDate(o.acceptedAt) + ' · ' + esc(o.description) + '</div></div>' +
+        '<div style="text-align:right;flex:none"><div class="cell-main">' + fmtNum(orderTotal(o)) + ' so‘m</div><div class="cell-sub">' + (debt > 0 ? '<span style="color:var(--red);font-weight:700">Qarz: ' + fmtNum(debt) + '</span>' : 'To‘langan') + '</div></div>' +
+        statusBadge(o.status) +
+      '</div>';
+    });
+  }
+
+  const footer = '<button class="btn btn-danger-soft mf-left" onclick="deleteVehicle(\'' + esc(v.id) + '\')">' + icon('trash', 'sm') + 'O‘chirish</button>' +
+    '<button class="btn btn-outline" onclick="closeModal();openOrderForm(null,{clientId:\'' + esc(v.clientId) + '\',vehicleId:\'' + esc(v.id) + '\'})">' + icon('wrench', 'sm') + 'Yangi buyurtma</button>' +
+    '<button class="btn btn-primary" onclick="closeModal();openVehicleForm(\'' + esc(v.id) + '\')">' + icon('edit', 'sm') + 'Tahrirlash</button>';
+
+  openModal({ title: v.brand + ' ' + v.model + ' · ' + v.year, subtitle: v.plate + ' · ' + (owner ? owner.fullName : ''), body: body, footer: footer, size: 'lg' });
+}
+
+function openVehicleForm(id, prefill) {
+  const existing = id ? getVehicle(id) : null;
+  const p = prefill || {};
+  const v = existing || { clientId: p.clientId || '', brand: '', model: '', year: new Date().getFullYear(), plate: '', color: 'Oq', vin: '', mileage: 0 };
+  const clients = DB.clients.slice().sort(function (a, b) { return a.fullName.localeCompare(b.fullName); });
+  let clientOptions = '<option value="">Mijozni tanlang...</option>';
+  clients.forEach(function (c) {
+    clientOptions += '<option value="' + esc(c.id) + '"' + (c.id === v.clientId ? ' selected' : '') + '>' + esc(c.fullName) + ' · ' + esc(c.phone) + '</option>';
+  });
+  let colorOptions = '';
+  VEHICLE_COLORS.forEach(function (c) { colorOptions += '<option value="' + esc(c) + '"' + (c === v.color ? ' selected' : '') + '>' + esc(c) + '</option>'; });
+  if (v.color && VEHICLE_COLORS.indexOf(v.color) === -1) colorOptions += '<option value="' + esc(v.color) + '" selected>' + esc(v.color) + '</option>';
+  const maxYear = new Date().getFullYear() + 1;
+  const body = '<form id="vehicleForm" onsubmit="return submitVehicleForm(event,\'' + esc(id || '') + '\')" novalidate>' +
+    '<div class="form-error hidden"></div>' +
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="vehicleClient">Avtomobil egasi <span class="hint">majburiy</span></label><select class="select" id="vehicleClient">' + clientOptions + '</select></div>' +
+      '<div class="field"><label for="vehicleBrand">Brend <span class="hint">majburiy</span></label><input class="input" id="vehicleBrand" list="brandList" value="' + esc(v.brand) + '" placeholder="Masalan: Chevrolet" maxlength="40" autocomplete="off"></div>' +
+      '<div class="field"><label for="vehicleModel">Model <span class="hint">majburiy</span></label><input class="input" id="vehicleModel" value="' + esc(v.model) + '" placeholder="Masalan: Cobalt" maxlength="40" autocomplete="off"></div>' +
+      '<div class="field"><label for="vehicleYear">Ishlab chiqarilgan yil</label><input class="input" id="vehicleYear" type="number" min="1980" max="' + maxYear + '" value="' + esc(v.year) + '"></div>' +
+      '<div class="field"><label for="vehiclePlate">Davlat raqami <span class="hint">majburiy</span></label><input class="input" id="vehiclePlate" value="' + esc(v.plate) + '" placeholder="01 A 123 BA" maxlength="16" autocomplete="off" style="text-transform:uppercase;font-family:var(--mono);letter-spacing:.3px"></div>' +
+      '<div class="field"><label for="vehicleColor">Rangi</label><select class="select" id="vehicleColor">' + colorOptions + '</select></div>' +
+      '<div class="field"><label for="vehicleMileage">Yurgan masofasi (km)</label><div class="input-group"><input class="input" id="vehicleMileage" type="number" min="0" max="2000000" step="1" value="' + esc(v.mileage) + '"><span class="input-suffix">km</span></div></div>' +
+      '<div class="field span-2"><label for="vehicleVin">VIN — kuzov raqami <span class="hint">ixtiyoriy, 17 ta belgi</span></label><input class="input" id="vehicleVin" value="' + esc(v.vin || '') + '" placeholder="XWB3K22CDLA123456" maxlength="17" autocomplete="off" style="font-family:var(--mono);font-size:12.5px;text-transform:uppercase"></div>' +
+    '</div>' +
+    '<datalist id="brandList"><option value="Chevrolet"><option value="Toyota"><option value="Kia"><option value="Hyundai"><option value="Chery"><option value="BYD"><option value="Nissan"><option value="Volkswagen"><option value="Renault"></datalist>' +
+  '</form>';
+  const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
+    '<button type="submit" form="vehicleForm" class="btn btn-primary">' + icon('check', 'sm') + (existing ? 'O‘zgarishlarni saqlash' : 'Avtomobilni qo‘shish') + '</button>';
+  openModal({ title: existing ? 'Avtomobil ma’lumotlarini tahrirlash' : 'Yangi avtomobil qo‘shish', subtitle: existing ? existing.id + ' · ' + existing.plate : 'Avtomobil pasportini to‘ldiring', body: body, footer: footer, size: 'lg' });
+}
+
+function submitVehicleForm(e, id) {
+  e.preventDefault();
+  const form = e.target;
+  const clientId = form.querySelector('#vehicleClient').value;
+  const brand = form.querySelector('#vehicleBrand').value.trim().replace(/\s+/g, ' ');
+  const model = form.querySelector('#vehicleModel').value.trim().replace(/\s+/g, ' ');
+  const year = Number(form.querySelector('#vehicleYear').value);
+  const plate = form.querySelector('#vehiclePlate').value.trim().toUpperCase().replace(/\s+/g, ' ');
+  const color = form.querySelector('#vehicleColor').value;
+  const mileage = Number(form.querySelector('#vehicleMileage').value);
+  const vin = form.querySelector('#vehicleVin').value.trim().toUpperCase().replace(/\s+/g, '');
+  const bad = [];
+  let msg = '';
+  const yearNow = new Date().getFullYear();
+
+  if (!clientId || !getClient(clientId)) { bad.push('vehicleClient'); msg = msg || 'Avtomobil egasini tanlang.'; }
+  if (brand.length < 2) { bad.push('vehicleBrand'); msg = msg || 'Avtomobil brendini kiriting.'; }
+  if (model.length < 1) { bad.push('vehicleModel'); msg = msg || 'Avtomobil modelini kiriting.'; }
+  if (!Number.isFinite(year) || year < 1980 || year > yearNow + 1) { bad.push('vehicleYear'); msg = msg || 'Ishlab chiqarilgan yilni to‘g‘ri kiriting (1980–' + (yearNow + 1) + ').'; }
+  if (plate.length < 5) { bad.push('vehiclePlate'); msg = msg || 'Davlat raqamini to‘liq kiriting. Masalan: 01 A 123 BA.'; }
+  const dupPlate = DB.vehicles.some(function (v) { return v.id !== id && v.plate.toUpperCase().replace(/\s+/g, ' ').replace(/\s/g, '') === plate.replace(/\s/g, ''); });
+  if (!bad.length && dupPlate) { bad.push('vehiclePlate'); msg = 'Bu davlat raqami bilan avtomobil allaqachon ro‘yxatda mavjud.'; }
+  if (vin && vin.length !== 17) { bad.push('vehicleVin'); msg = msg || 'VIN kodi 17 ta belgidan iborat bo‘lishi kerak (yoki maydonni bo‘sh qoldiring).'; }
+  if (!Number.isFinite(mileage) || mileage < 0 || mileage > 2000000) { bad.push('vehicleMileage'); msg = msg || 'Yurgan masofani 0 dan 2 000 000 km gacha kiriting.'; }
+  if (bad.length) { markInvalid(form, bad); showFormError('vehicleForm', msg); return false; }
+
+  if (id) {
+    const v = getVehicle(id);
+    if (!v) { toast('Avtomobil topilmadi.', 'error'); return false; }
+    Object.assign(v, { clientId: clientId, brand: brand, model: model, year: year, plate: plate, color: color, vin: vin, mileage: Math.round(mileage) });
+    saveDB();
+    closeModal();
+    toast('Avtomobil ma’lumotlari yangilandi.');
+    renderPage();
+  } else {
+    const newId = nextCode('V', DB.vehicles, 3);
+    DB.vehicles.push({ id: newId, clientId: clientId, brand: brand, model: model, year: year, plate: plate, color: color, vin: vin, mileage: Math.round(mileage), createdAt: todayISO() });
+    saveDB();
+    closeModal();
+    toast('Yangi avtomobil muvaffaqiyatli qo‘shildi.');
+    navigate('vehicles', function () { openVehicleDetail(newId); });
+  }
+  return false;
+}
+
+function deleteVehicle(id) {
+  const v = getVehicle(id);
+  if (!v) return;
+  const orders = vehicleOrders(id);
+  if (orders.length) {
+    toast('Bu avtomobilning ' + orders.length + ' ta buyurtmasi mavjud. Avval ularni o‘chiring.', 'error');
+    return;
+  }
+  confirmDialog({
+    title: 'Avtomobil o‘chirilsinmi?',
+    message: '“' + v.brand + ' ' + v.model + ' · ' + v.plate + '” yozuvi butunlay o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.',
+    confirmText: 'Ha, o‘chirish',
+    onConfirm: function () {
+      DB.vehicles = DB.vehicles.filter(function (x) { return x.id !== id; });
+      saveDB();
+      toast('Avtomobil o‘chirildi.');
+      renderPage();
+    }
+  });
+}
+
+
+/* ---------- Ta’mirlash ishlari (Kanban) ---------- */
+function shortMaster(name) {
+  const p = String(name || '').split(' ').filter(Boolean);
+  if (!p.length) return '—';
+  return p[0] + (p.length > 1 ? ' ' + p[1][0] + '.' : '');
+}
+
+function filteredRepairOrders() {
+  const q = UI.repairSearch.trim().toLowerCase();
+  return DB.orders.filter(function (o) {
+    if (!q) return true;
+    const v = getVehicle(o.vehicleId);
+    return (o.id + ' ' + o.description + ' ' + o.master + ' ' + nameOfClient(o.clientId) + ' ' + nameOfVehicle(o.vehicleId) + ' ' + (v ? v.plate : '')).toLowerCase().indexOf(q) !== -1;
+  });
+}
+
+function sortOrdersForBoard(list) {
+  return list.slice().sort(function (a, b) {
+    const d = String(a.deadline).localeCompare(String(b.deadline));
+    if (d !== 0) return d;
+    return (PRIORITIES[b.priority] || PRIORITIES.medium).rank - (PRIORITIES[a.priority] || PRIORITIES.medium).rank;
+  });
+}
+
+function orderCardHTML(o) {
+  const v = getVehicle(o.vehicleId);
+  const c = getClient(o.clientId);
+  const pr = PRIORITIES[o.priority] || PRIORITIES.medium;
+  const overdue = isOverdue(o);
+  const debt = orderDebt(o);
+  const partsCount = (o.parts || []).reduce(function (s, p) { return s + (Number(p.qty) || 0); }, 0);
+  return '<div class="kb-card ' + pr.pcls + '" draggable="true" data-order-id="' + esc(o.id) + '" onclick="if(!UI.justDragged)openOrderDetail(\'' + esc(o.id) + '\')">' +
+    '<div class="kb-top"><span class="kb-id">' + esc(o.id) + '</span><span class="badge ' + pr.badge + '">' + pr.label + '</span></div>' +
+    '<div class="kb-car">' + esc(v ? v.brand + ' ' + v.model + ' · ' + v.year : 'Avtomobil') + '</div>' +
+    '<div class="kb-client">' + icon('users', 'sm') + '<span>' + esc(c ? c.fullName : 'Mijoz') + '</span>' + (v ? '<span class="plate">' + esc(v.plate) + '</span>' : '') + '</div>' +
+    '<div class="kb-desc">' + esc(o.description) + '</div>' +
+    '<div class="kb-meta"><div class="km-left">' + icon('wrench', 'sm') + '<span>' + esc(shortMaster(o.master)) + '</span></div><div class="' + (overdue ? 'kb-overdue' : '') + '" style="display:flex;align-items:center;gap:3px"' + (overdue ? ' title="Topshirish muddati o‘tgan"' : '') + '>' + icon('clock', 'sm') + (overdue ? 'Kechikdi: ' : '') + fmtDateShort(o.deadline) + '</div></div>' +
+    '<div class="kb-foot"><span class="kb-price">' + fmtNum(orderTotal(o)) + ' so‘m' + (debt > 0 ? ' <span class="kb-debt">qarz: ' + fmtShort(debt) + '</span>' : '') + '</span>' + (partsCount ? '<span class="badge b-slate">' + icon('box', 'sm') + partsCount + '</span>' : '') + '</div>' +
+  '</div>';
+}
+
+function repairsBoardHTML() {
+  const all = filteredRepairOrders();
+  let html = '<div class="board">';
+  STATUSES.forEach(function (s) {
+    const colOrders = sortOrdersForBoard(all.filter(function (o) { return o.status === s.key; }));
+    const totalSum = colOrders.reduce(function (sum, o) { return sum + orderTotal(o); }, 0);
+    const visible = s.key === 'delivered' ? colOrders.slice(0, 4) : colOrders;
+    html += '<div class="kb-col" data-status="' + s.key + '" style="--kc:' + s.color + '">' +
+      '<div class="kb-head"><span class="kb-dot"></span><span class="kb-title">' + s.label + '</span><span class="kb-count">' + colOrders.length + '</span></div>' +
+      '<div class="kb-sum"><span>Jami summa</span><span>' + fmtNum(totalSum) + ' so‘m</span></div>' +
+      '<div class="kb-cards">';
+    if (!colOrders.length) {
+      html += '<div class="kb-empty">Bu bosqichda buyurtma yo‘q.<br>Kartani shu yerga sudrab tashlang.</div>';
+    } else {
+      visible.forEach(function (o) { html += orderCardHTML(o); });
+      if (s.key === 'delivered' && colOrders.length > visible.length) {
+        html += '<button class="btn btn-outline btn-sm" style="width:100%" onclick="openDeliveredList()">Yana ' + (colOrders.length - visible.length) + ' ta topshirilgan buyurtma</button>';
+      }
+    }
+    html += '</div></div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function bindBoardEvents() {
+  const wrap = document.getElementById('repairsBoardWrap');
+  if (!wrap) return;
+  $$('.kb-card', wrap).forEach(function (card) {
+    card.addEventListener('dragstart', function (e) {
+      UI.dragOrderId = card.getAttribute('data-order-id');
+      UI.justDragged = false;
+      try { e.dataTransfer.setData('text/plain', UI.dragOrderId); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+      setTimeout(function () { card.classList.add('dragging'); }, 0);
+    });
+    card.addEventListener('dragend', function () {
+      card.classList.remove('dragging');
+      UI.justDragged = true;
+      setTimeout(function () { UI.justDragged = false; }, 180);
+      $$('.kb-col', wrap).forEach(function (c) { c.classList.remove('drag-over'); });
+    });
+  });
+  $$('.kb-col', wrap).forEach(function (col) {
+    col.addEventListener('dragover', function (e) { e.preventDefault(); try { e.dataTransfer.dropEffect = 'move'; } catch (err) {} col.classList.add('drag-over'); });
+    col.addEventListener('dragleave', function (e) { if (!col.contains(e.relatedTarget)) col.classList.remove('drag-over'); });
+    col.addEventListener('drop', function (e) {
+      e.preventDefault();
+      col.classList.remove('drag-over');
+      let orderId = UI.dragOrderId;
+      try { orderId = e.dataTransfer.getData('text/plain') || orderId; } catch (err) {}
+      if (orderId) moveOrderToStatus(orderId, col.getAttribute('data-status'));
+    });
+  });
+}
+
+function renderRepairs() {
+  const active = activeOrders();
+  const ready = active.filter(function (o) { return o.status === 'ready'; }).length;
+  const overdue = active.filter(isOverdue).length;
+  const activeSum = active.reduce(function (s, o) { return s + orderTotal(o); }, 0);
+  let html = '<div class="page-head">' +
+    '<div><h2>Ta’mirlash ishlari</h2><p>Har bir buyurtmani qabuldan topshirishgacha Kanban taxtasida kuzatib boring. Kartani sudrab boshqa bosqichga o‘tkazish yoki kartani bosib batafsil ma’lumotni ko‘rish mumkin.</p></div>' +
+    '<div class="page-actions"><button class="btn btn-primary" onclick="openOrderForm()">' + icon('plus') + 'Yangi buyurtma</button></div>' +
+  '</div>';
+  html += '<div class="board-summary">' +
+    '<span class="sum-chip">' + icon('wrench') + 'Faol buyurtmalar: <strong>' + active.length + ' ta</strong></span>' +
+    '<span class="sum-chip">' + icon('wallet') + 'Faol ishlar summasi: <strong>' + fmtMoney(activeSum) + '</strong></span>' +
+    '<span class="sum-chip">' + icon('check') + 'Tayyor: <strong>' + ready + ' ta</strong></span>' +
+    (overdue ? '<span class="sum-chip" style="border-color:#fecaca;background:var(--red-soft);color:#b91c1c">' + icon('clock') + 'Muddati o‘tgan: <strong>' + overdue + ' ta</strong></span>' : '<span class="sum-chip">' + icon('shield') + 'Muddati o‘tgan: <strong>0 ta</strong></span>') +
+  '</div>';
+  html += '<div class="toolbar">' +
+    '<div class="search-box">' + icon('search', 'sm') + '<input type="search" id="repairSearchInput" placeholder="Buyurtma, mijoz, avtomobil yoki usta..." value="' + esc(UI.repairSearch) + '" autocomplete="off"></div>' +
+    '<span class="sum-chip" style="margin-left:auto">' + icon('grip') + 'Holatni o‘zgartirish uchun kartani sudrang</span>' +
+  '</div>';
+  html += '<div class="board-wrap" id="repairsBoardWrap">' + repairsBoardHTML() + '</div>';
+  setPageHTML(html);
+  const input = document.getElementById('repairSearchInput');
+  if (input) input.addEventListener('input', function () {
+    UI.repairSearch = input.value;
+    const wrap = document.getElementById('repairsBoardWrap');
+    if (wrap) { wrap.innerHTML = repairsBoardHTML(); bindBoardEvents(); }
+  });
+  bindBoardEvents();
+}
+
+function moveOrderToStatus(orderId, newStatus) {
+  const o = getOrder(orderId);
+  if (!o || !STATUSES.some(function (s) { return s.key === newStatus; })) return;
+  if (o.status === newStatus) return;
+  o.status = newStatus;
+  saveDB();
+  const debt = orderDebt(o);
+  if (newStatus === 'delivered' && debt > 0) toast('Buyurtma “Topshirildi” bosqichiga o‘tkazildi. Diqqat: ' + fmtMoney(debt) + ' qarz qolmoqda.', 'info');
+  else toast(o.id + ' holati “' + statusInfo(newStatus).label + '”ga o‘zgartirildi.');
+  renderPage();
+}
+
+function changeOrderStatusFromModal(orderId, newStatus) {
+  const o = getOrder(orderId);
+  if (!o || o.status === newStatus) return;
+  o.status = newStatus;
+  saveDB();
+  toast(o.id + ' holati “' + statusInfo(newStatus).label + '”ga o‘zgartirildi.');
+  renderPage();
+  openOrderDetail(orderId);
+}
+
+function orderTimelineHTML(o) {
+  const curIdx = STATUSES.findIndex(function (s) { return s.key === o.status; });
+  const labels = ['Qabul', 'Diagnostika', 'Ta’mirlash', 'Tayyor', 'Topshirildi'];
+  let html = '<div class="timeline">';
+  STATUSES.forEach(function (s, i) {
+    const done = i < curIdx || (o.status === 'delivered' && i <= curIdx);
+    const current = i === curIdx && o.status !== 'delivered';
+    html += '<div class="tl-step ' + (done ? 'done' : '') + (current ? ' current' : '') + '">' +
+      '<div class="tl-dot">' + icon(done ? 'check' : (current ? 'clock' : 'check'), 'sm') + '</div>' +
+      '<span>' + labels[i] + '</span>' +
+    '</div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function openOrderDetail(id) {
+  const o = getOrder(id);
+  if (!o) { toast('Buyurtma topilmadi.', 'error'); return; }
+  const c = getClient(o.clientId);
+  const v = getVehicle(o.vehicleId);
+  const parts = orderParts(o);
+  const partsCost = orderPartsCost(o);
+  const total = orderTotal(o);
+  const paid = orderPaid(id);
+  const debt = Math.max(0, total - paid);
+  const payments = DB.payments.filter(function (p) { return p.orderId === id; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+  const overdue = isOverdue(o);
+
+  let body = orderTimelineHTML(o);
+  body += '<div class="detail-cols">';
+  body += '<div>' +
+    '<div class="section-label">Ish tafsilotlari</div>' +
+    '<div class="card card-pad" style="box-shadow:none;padding:14px;margin-bottom:12px">' +
+      '<div style="font-size:13.5px;line-height:1.55;color:var(--ink-2)">' + esc(o.description) + '</div>' +
+      '<div class="info-list" style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:9px">' +
+        '<div class="info-row">' + icon('wrench', 'sm') + '<div><span class="ir-label">Mas’ul usta</span><strong>' + esc(o.master) + '</strong></div></div>' +
+        '<div class="info-row">' + icon('alert', 'sm') + '<div><span class="ir-label">Muhimlik</span><strong>' + priorityBadge(o.priority) + '</strong></div></div>' +
+        '<div class="info-row">' + icon('calendar', 'sm') + '<div><span class="ir-label">Qabul qilingan</span><strong>' + fmtDate(o.acceptedAt) + '</strong></div></div>' +
+        '<div class="info-row">' + icon('clock', 'sm') + '<div><span class="ir-label">Muddat</span><strong style="' + (overdue ? 'color:var(--red)' : '') + '">' + fmtDate(o.deadline) + (overdue ? ' · o‘tgan' : '') + '</strong></div></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="section-label">Ishlatilgan ehtiyot qismlar (' + parts.length + ' ta)</div>' +
+    '<div class="table-card" style="box-shadow:none">';
+  if (!parts.length) {
+    body += '<div class="empty-state" style="padding:18px 10px"><p style="margin:0">Bu buyurtmada ehtiyot qismlar ishlatilmagan.</p></div>';
+  } else {
+    body += '<table class="parts-table"><thead><tr><th>Ehtiyot qismi</th><th class="num">Miqdor</th><th class="num">Narx</th><th class="num">Summa</th></tr></thead><tbody>';
+    parts.forEach(function (x) {
+      body += '<tr><td><strong>' + esc(x.part.name) + '</strong><div class="cell-sub">' + esc(x.part.sku) + '</div></td><td class="num">' + x.qty + ' ' + esc(x.part.unit) + '</td><td class="num">' + fmtNum(x.part.salePrice) + '</td><td class="num"><strong>' + fmtNum(x.sum) + '</strong></td></tr>';
+    });
+    body += '</tbody></table>';
+  }
+  body += '</div>';
+  body += '<div class="totals-box">' +
+    '<div class="total-row"><span>Ish haqi (xizmat narxi)</span><span>' + fmtMoney(o.laborCost) + '</span></div>' +
+    '<div class="total-row"><span>Ehtiyot qismlar summasi</span><span>' + fmtMoney(partsCost) + '</span></div>' +
+    '<div class="total-row grand"><span>Buyurtma jami</span><span>' + fmtMoney(total) + '</span></div>' +
+    '<div class="total-row paid"><span>To‘langan</span><span>' + fmtMoney(paid) + '</span></div>' +
+    '<div class="total-row ' + (debt > 0 ? 'debt' : 'paid') + '"><span>Qoldiq qarz</span><span>' + fmtMoney(debt) + '</span></div>' +
+  '</div>';
+  body += '</div>';
+
+  body += '<div>' +
+    '<div class="section-label">Mijoz va avtomobil</div>' +
+    '<div class="card card-pad" style="box-shadow:none;padding:13px;margin-bottom:8px;cursor:pointer" onclick="closeModal();openClientDetail(\'' + esc(o.clientId) + '\')">' +
+      '<div class="entity">' + avatar(c ? c.fullName : '?') + '<div><div class="cell-main">' + esc(c ? c.fullName : 'Noma’lum mijoz') + '</div><div class="cell-sub">' + esc(c ? c.phone : '') + '</div></div>' + icon('chevron-right', 'sm') + '</div>' +
+    '</div>' +
+    '<div class="card card-pad" style="box-shadow:none;padding:13px;margin-bottom:12px;cursor:pointer" onclick="closeModal();openVehicleDetail(\'' + esc(o.vehicleId) + '\')">' +
+      '<div class="entity"><div class="avatar av-blue car-av">' + icon('car', 'sm') + '</div><div style="flex:1;min-width:0"><div class="cell-main">' + esc(v ? v.brand + ' ' + v.model + ' · ' + v.year : 'Avtomobil') + '</div><div class="cell-sub">' + esc(v ? v.color : '') + ' · ' + fmtNum(v ? v.mileage : 0) + ' km</div></div>' + (v ? '<span class="plate">' + esc(v.plate) + '</span>' : '') + '</div>' +
+    '</div>' +
+    '<div class="section-label">Buyurtma holati</div>' +
+    '<select class="select" id="orderDetailStatus" onchange="changeOrderStatusFromModal(\'' + esc(o.id) + '\',this.value)" aria-label="Buyurtma holatini o‘zgartirish">' +
+      STATUSES.map(function (s) { return '<option value="' + s.key + '"' + (s.key === o.status ? ' selected' : '') + '>' + s.label + '</option>'; }).join('') +
+    '</select>' +
+    '<div class="section-label">To‘lovlar tarixi (' + payments.length + ' ta)</div>';
+  if (!payments.length) {
+    body += '<div class="empty-state" style="padding:14px 10px;border:1px dashed var(--line);border-radius:12px"><p style="margin:0">Hozircha to‘lov qabul qilinmagan.</p></div>';
+  } else {
+    payments.forEach(function (p) {
+      body += '<div class="history-item" style="cursor:default">' +
+        '<div class="hi-main"><div class="hi-title">' + fmtNum(p.amount) + ' so‘m</div><div class="hi-sub">' + fmtDate(p.date) + ' · ' + esc((PAY_METHODS[p.method] || PAY_METHODS.cash).label) + ' · ' + esc(p.id) + '</div></div>' +
+        '<span class="badge ' + (PAY_METHODS[p.method] || PAY_METHODS.cash).badge + '">' + icon((PAY_METHODS[p.method] || PAY_METHODS.cash).icon, 'sm') + '</span>' +
+      '</div>';
+    });
+  }
+  body += '</div></div>';
+
+  const footer = '<button class="btn btn-danger-soft mf-left" onclick="deleteOrder(\'' + esc(o.id) + '\')">' + icon('trash', 'sm') + 'O‘chirish</button>' +
+    '<button class="btn btn-outline" onclick="closeModal()">Yopish</button>' +
+    '<button class="btn btn-outline" onclick="closeModal();openOrderForm(\'' + esc(o.id) + '\')">' + icon('edit', 'sm') + 'Tahrirlash</button>' +
+    (debt > 0 ? '<button class="btn btn-primary" onclick="closeModal();openPaymentForm(null,{orderId:\'' + esc(o.id) + '\'})">' + icon('card', 'sm') + 'To‘lov qabul qilish</button>' : '<span class="badge b-green" style="height:34px;padding:0 11px">' + icon('check', 'sm') + 'To‘liq to‘langan</span>');
+
+  openModal({ title: o.id + ' · ' + (v ? v.brand + ' ' + v.model : 'Buyurtma'), subtitle: (c ? c.fullName : '') + (v ? ' · ' + v.plate : '') + ' · ' + statusInfo(o.status).label, body: body, footer: footer, size: 'xl' });
+}
+
+function openDeliveredList() {
+  const list = DB.orders.filter(function (o) { return o.status === 'delivered'; }).sort(function (a, b) { return String(b.acceptedAt).localeCompare(String(a.acceptedAt)); });
+  let body = '';
+  if (!list.length) body = '<div class="empty-state"><p>Topshirilgan buyurtmalar yo‘q.</p></div>';
+  else list.forEach(function (o) {
+    const debt = orderDebt(o);
+    body += '<div class="history-item" onclick="closeModal();openOrderDetail(\'' + esc(o.id) + '\')">' +
+      '<div class="hi-main"><div class="hi-title">' + esc(o.id) + ' · ' + esc(nameOfVehicle(o.vehicleId)) + '</div><div class="hi-sub">' + esc(nameOfClient(o.clientId)) + ' · ' + fmtDate(o.acceptedAt) + ' · ' + esc(o.master) + '</div></div>' +
+      '<div style="text-align:right;flex:none"><div class="cell-main">' + fmtNum(orderTotal(o)) + ' so‘m</div><div class="cell-sub">' + (debt > 0 ? '<span style="color:var(--red);font-weight:700">Qarz: ' + fmtNum(debt) + '</span>' : 'To‘langan') + '</div></div>' +
+      statusBadge(o.status) +
+    '</div>';
+  });
+  openModal({ title: 'Topshirilgan buyurtmalar', subtitle: list.length + ' ta buyurtma · tarixni ko‘rish uchun buyurtmani tanlang', body: body, footer: '<button class="btn btn-outline" onclick="closeModal()">Yopish</button>', size: 'lg' });
+}
+
+/* ---------- Buyurtma formasi ---------- */
+function orderPartAvailability(partId, originalOrder) {
+  const part = getPart(partId);
+  if (!part) return 0;
+  let extra = 0;
+  if (originalOrder && Array.isArray(originalOrder.parts)) {
+    originalOrder.parts.forEach(function (row) { if (row.partId === partId) extra += Number(row.qty) || 0; });
+  }
+  return (Number(part.stock) || 0) + extra;
+}
+
+function orderPartOptionsHTML(selectedId, originalOrder) {
+  let html = '<option value="">Ehtiyot qismni tanlang...</option>';
+  DB.parts.forEach(function (p) {
+    const avail = orderPartAvailability(p.id, originalOrder);
+    if (avail <= 0 && p.id !== selectedId) return;
+    html += '<option value="' + esc(p.id) + '" data-price="' + p.salePrice + '" data-name="' + esc(p.name) + '" data-unit="' + esc(p.unit) + '"' + (p.id === selectedId ? ' selected' : '') + '>' + esc(p.name) + ' — ' + avail + ' ' + esc(p.unit) + ' · ' + fmtNum(p.salePrice) + ' so‘m</option>';
+  });
+  return html;
+}
+
+function orderPartRowHTML(selectedId, qty, originalOrder) {
+  return '<div class="part-row">' +
+    '<select class="select order-part-select" onchange="updateOrderFormTotals()">' + orderPartOptionsHTML(selectedId || '', originalOrder) + '</select>' +
+    '<input type="number" class="input order-part-qty" min="1" step="1" value="' + (qty || 1) + '" oninput="updateOrderFormTotals()" aria-label="Miqdor">' +
+    '<span class="part-line">0 so‘m</span>' +
+    '<button type="button" class="btn-icon danger" title="Qatorni olib tashlash" onclick="removeOrderPartRow(this)">' + icon('trash', 'sm') + '</button>' +
+  '</div>';
+}
+
+function addOrderPartRow() {
+  const wrap = document.getElementById('orderPartRows');
+  const form = document.getElementById('orderForm');
+  if (!wrap || !form) return;
+  const original = UI.orderFormOriginal || null;
+  const available = DB.parts.filter(function (p) { return orderPartAvailability(p.id, original) > 0; });
+  if (!available.length) { toast('Omborda mavjud ehtiyot qism yo‘q. Avval omborga kirim qiling.', 'error'); return; }
+  const temp = document.createElement('div');
+  temp.innerHTML = orderPartRowHTML('', 1, original);
+  wrap.appendChild(temp.firstChild);
+  updateOrderFormTotals();
+}
+
+function removeOrderPartRow(btn) {
+  const row = btn.closest ? btn.closest('.part-row') : null;
+  if (row) row.remove();
+  updateOrderFormTotals();
+}
+
+function updateOrderFormTotals() {
+  const form = document.getElementById('orderForm');
+  if (!form) return;
+  let partsSum = 0;
+  $$('.part-row', form).forEach(function (row) {
+    const sel = row.querySelector('.order-part-select');
+    const qtyEl = row.querySelector('.order-part-qty');
+    const line = row.querySelector('.part-line');
+    const opt = sel && sel.options[sel.selectedIndex];
+    const price = opt && opt.value ? Number(opt.getAttribute('data-price')) || 0 : 0;
+    const qty = Math.max(0, Number(qtyEl ? qtyEl.value : 0) || 0);
+    const sum = price * qty;
+    partsSum += sum;
+    if (line) line.textContent = sel && sel.value ? fmtNum(sum) + ' so‘m' : '—';
+  });
+  const labor = Math.max(0, Number((document.getElementById('orderLabor') || {}).value) || 0);
+  const ps = document.getElementById('orderPartsSum');
+  const gt = document.getElementById('orderGrandTotal');
+  if (ps) ps.textContent = fmtNum(partsSum) + ' so‘m';
+  if (gt) gt.textContent = fmtNum(labor + partsSum) + ' so‘m';
+}
+
+function updateOrderVehicleOptions(selectedVehicleId) {
+  const clientSel = document.getElementById('orderClient');
+  const vehSel = document.getElementById('orderVehicle');
+  if (!clientSel || !vehSel) return;
+  const clientId = clientSel.value;
+  const cars = DB.vehicles.filter(function (v) { return v.clientId === clientId; });
+  let html = '<option value="">' + (clientId ? (cars.length ? 'Avtomobilni tanlang...' : 'Bu mijozning avtomobili yo‘q') : 'Avval mijozni tanlang') + '</option>';
+  cars.forEach(function (v) {
+    html += '<option value="' + esc(v.id) + '"' + (v.id === selectedVehicleId ? ' selected' : '') + '>' + esc(v.brand + ' ' + v.model + ' · ' + v.year + ' · ' + v.plate) + '</option>';
+  });
+  vehSel.innerHTML = html;
+}
+
+function openOrderForm(orderId, prefill) {
+  const existing = orderId ? getOrder(orderId) : null;
+  const p = prefill || {};
+  UI.orderFormOriginal = existing ? JSON.parse(JSON.stringify(existing)) : null;
+  const o = existing || {
+    clientId: p.clientId || '', vehicleId: p.vehicleId || '', description: '', master: MASTERS[0],
+    priority: 'medium', status: 'accepted', acceptedAt: todayISO(), deadline: addDaysISO(todayISO(), 2), laborCost: 0, parts: []
+  };
+  const clients = DB.clients.slice().sort(function (a, b) { return a.fullName.localeCompare(b.fullName); });
+  let clientOptions = '<option value="">Mijozni tanlang...</option>';
+  clients.forEach(function (c) { clientOptions += '<option value="' + esc(c.id) + '"' + (c.id === o.clientId ? ' selected' : '') + '>' + esc(c.fullName) + ' · ' + esc(c.phone) + '</option>'; });
+  const masterOptions = MASTERS.map(function (m) { return '<option value="' + esc(m) + '"' + (m === o.master ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('');
+  const priorityOptions = Object.keys(PRIORITIES).map(function (k) { return '<option value="' + k + '"' + (k === o.priority ? ' selected' : '') + '>' + PRIORITIES[k].label + '</option>'; }).join('');
+  const statusOptions = STATUSES.map(function (s) { return '<option value="' + s.key + '"' + (s.key === o.status ? ' selected' : '') + '>' + s.label + '</option>'; }).join('');
+
+  let partRows = '';
+  (o.parts || []).forEach(function (row) { partRows += orderPartRowHTML(row.partId, row.qty, existing); });
+
+  const body = '<form id="orderForm" onsubmit="return submitOrderForm(event,\'' + esc(orderId || '') + '\')" novalidate>' +
+    '<div class="form-error hidden"></div>' +
+    (existing && orderPaid(existing.id) > 0 ? '<div class="form-error" style="background:var(--amber-soft);color:#92400e">' + icon('info', 'sm') + '<span>Bu buyurtma bo‘yicha ' + fmtMoney(orderPaid(existing.id)) + ' to‘lov qilingan. Umumiy summa to‘langan summadan kam bo‘lishi mumkin emas.</span></div>' : '') +
+    '<div class="form-section-title">Mijoz va avtomobil</div>' +
+    '<div class="form-grid">' +
+      '<div class="field"><label for="orderClient">Mijoz <span class="hint">majburiy</span></label><select class="select" id="orderClient" onchange="updateOrderVehicleOptions(\'\')">' + clientOptions + '</select></div>' +
+      '<div class="field"><label for="orderVehicle">Avtomobil <span class="hint">majburiy</span></label><select class="select" id="orderVehicle"></select></div>' +
+    '</div>' +
+    '<div class="form-section-title">Ish tafsilotlari</div>' +
+    '<div class="form-grid">' +
+      '<div class="field span-2"><label for="orderDesc">Nosozlik yoki ish tavsifi <span class="hint">majburiy</span></label><textarea class="textarea" id="orderDesc" placeholder="Mijoz shikoyati va bajariladigan ishlarni qisqa va aniq yozing..." maxlength="600">' + esc(o.description) + '</textarea></div>' +
+      '<div class="field"><label for="orderMaster">Mas’ul usta</label><select class="select" id="orderMaster">' + masterOptions + '</select></div>' +
+      '<div class="field"><label for="orderPriority">Muhimlik darajasi</label><select class="select" id="orderPriority">' + priorityOptions + '</select></div>' +
+      '<div class="field"><label for="orderAccepted">Qabul qilingan sana</label><input class="input" id="orderAccepted" type="date" value="' + esc(o.acceptedAt) + '"></div>' +
+      '<div class="field"><label for="orderDeadline">Topshirish muddati</label><input class="input" id="orderDeadline" type="date" value="' + esc(o.deadline) + '"></div>' +
+      '<div class="field"><label for="orderStatus">Joriy holat</label><select class="select" id="orderStatus">' + statusOptions + '</select></div>' +
+      '<div class="field"><label for="orderLabor">Ish haqi (xizmat narxi)</label><div class="input-group"><input class="input" id="orderLabor" type="number" min="0" step="1000" value="' + (Number(o.laborCost) || 0) + '" oninput="updateOrderFormTotals()"><span class="input-suffix">so‘m</span></div></div>' +
+    '</div>' +
+    '<div class="form-section-title">Ehtiyot qismlar <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--muted)">(ixtiyoriy)</span></div>' +
+    '<div class="part-rows" id="orderPartRows">' + partRows + '</div>' +
+    '<button type="button" class="btn btn-soft btn-sm" style="margin-top:9px" onclick="addOrderPartRow()">' + icon('plus', 'sm') + 'Ehtiyot qismi qo‘shish</button>' +
+    '<div class="part-total-bar"><span>Ehtiyot qismlar: <strong id="orderPartsSum" style="font-size:13px">0 so‘m</strong></span><span>Umumiy summa: <strong id="orderGrandTotal" style="font-size:15px">0 so‘m</strong></span></div>' +
+  '</form>';
+
+  const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
+    '<button type="submit" form="orderForm" class="btn btn-primary">' + icon('check', 'sm') + (existing ? 'O‘zgarishlarni saqlash' : 'Buyurtmani yaratish') + '</button>';
+
+  openModal({
+    title: existing ? 'Buyurtmani tahrirlash · ' + existing.id : 'Yangi ta’mirlash buyurtmasi',
+    subtitle: existing ? 'O‘zgarishlar ombor qoldig‘iga avtomatik ta’sir qiladi' : 'Mijoz, avtomobil va ish tafsilotlarini kiriting',
+    body: body, footer: footer, size: 'xl',
+    onMount: function () {
+      updateOrderVehicleOptions(o.vehicleId);
+      updateOrderFormTotals();
+    }
+  });
+}
+
+function submitOrderForm(e, orderId) {
+  e.preventDefault();
+  const form = e.target;
+  const existing = orderId ? getOrder(orderId) : null;
+  const original = existing ? UI.orderFormOriginal : null;
+  const clientId = form.querySelector('#orderClient').value;
+  const vehicleId = form.querySelector('#orderVehicle').value;
+  const description = form.querySelector('#orderDesc').value.trim();
+  const master = form.querySelector('#orderMaster').value;
+  const priority = form.querySelector('#orderPriority').value;
+  const status = form.querySelector('#orderStatus').value;
+  const acceptedAt = form.querySelector('#orderAccepted').value;
+  const deadline = form.querySelector('#orderDeadline').value;
+  const laborRaw = form.querySelector('#orderLabor').value;
+  const laborCost = Number(laborRaw);
+  const bad = [];
+  let msg = '';
+
+  if (!clientId || !getClient(clientId)) { bad.push('orderClient'); msg = msg || 'Mijozni tanlang.'; }
+  const veh = getVehicle(vehicleId);
+  if (!veh) { bad.push('orderVehicle'); msg = msg || 'Avtomobilni tanlang.'; }
+  else if (veh.clientId !== clientId) { bad.push('orderVehicle'); msg = msg || 'Tanlangan avtomobil ushbu mijozga tegishli emas.'; }
+  if (description.length < 10) { bad.push('orderDesc'); msg = msg || 'Ish tavsifini kiriting (kamida 10 ta belgi).'; }
+  if (MASTERS.indexOf(master) === -1) { bad.push('orderMaster'); msg = msg || 'Mas’ul ustani tanlang.'; }
+  if (!PRIORITIES[priority]) { bad.push('orderPriority'); msg = msg || 'Muhimlik darajasini tanlang.'; }
+  if (!STATUSES.some(function (s) { return s.key === status; })) { bad.push('orderStatus'); msg = msg || 'Buyurtma holatini tanlang.'; }
+  if (!acceptedAt) { bad.push('orderAccepted'); msg = msg || 'Qabul qilingan sanani kiriting.'; }
+  if (!deadline) { bad.push('orderDeadline'); msg = msg || 'Topshirish muddatini kiriting.'; }
+  else if (acceptedAt && deadline < acceptedAt) { bad.push('orderDeadline'); msg = msg || 'Topshirish muddati qabul qilingan sanadan oldin bo‘lishi mumkin emas.'; }
+  if (laborRaw === '' || !Number.isFinite(laborCost) || laborCost < 0 || laborCost > 500000000) { bad.push('orderLabor'); msg = msg || 'Ish haqini to‘g‘ri kiriting (manfiy bo‘lmagan son).'; }
+
+  const newParts = [];
+  const seen = {};
+  let partsMessage = '';
+  $$('.part-row', form).forEach(function (row) {
+    const sel = row.querySelector('.order-part-select');
+    const qtyEl = row.querySelector('.order-part-qty');
+    const partId = sel ? sel.value : '';
+    if (!partId) return;
+    const qty = Number(qtyEl.value);
+    const part = getPart(partId);
+    if (!part || !Number.isInteger(qty) || qty < 1) { bad.push('orderPartRows'); partsMessage = partsMessage || 'Ehtiyot qism miqdorini 1 yoki undan katta butun son qilib kiriting.'; return; }
+    if (seen[partId]) { bad.push('orderPartRows'); partsMessage = partsMessage || '“' + part.name + '” bir necha qatorda tanlangan. Har bir qismni faqat bir marta qoldiring.'; return; }
+    seen[partId] = true;
+    const avail = orderPartAvailability(partId, original);
+    if (qty > avail) { bad.push('orderPartRows'); partsMessage = partsMessage || '“' + part.name + '” uchun omborda yetarli qoldiq yo‘q (mavjud: ' + avail + ' ' + part.unit + ', talab: ' + qty + ').'; return; }
+    newParts.push({ partId: partId, qty: qty, name: part.name });
+  });
+  if (bad.length) {
+    if (bad.indexOf('orderPartRows') !== -1) {
+      const box = form.querySelector('.form-error.hidden') || form.querySelector('.form-error');
+      if (box) { box.innerHTML = icon('alert', 'sm') + '<span>' + esc(partsMessage) + '</span>'; box.classList.remove('hidden'); try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {} }
+      else { showFormError('orderForm', partsMessage); }
+    } else { markInvalid(form, bad); showFormError('orderForm', msg); }
+    return false;
+  }
+
+  const partsData = newParts.map(function (x) { return { partId: x.partId, qty: x.qty }; });
+  const newTotal = laborCost + newParts.reduce(function (s, x) { return s + getPart(x.partId).salePrice * x.qty; }, 0);
+  if (existing) {
+    const paidAlready = orderPaid(existing.id);
+    if (newTotal < paidAlready) {
+      showFormError('orderForm', 'Yangi umumiy summa (' + fmtMoney(newTotal) + ') to‘langan summadan (' + fmtMoney(paidAlready) + ') kam. Avval ortiqcha to‘lovni o‘chiring yoki summani oshiring.');
+      return false;
+    }
+    (original.parts || []).forEach(function (row) { const p = getPart(row.partId); if (p) p.stock = Number(p.stock) + Number(row.qty); });
+    partsData.forEach(function (row) { const p = getPart(row.partId); if (p) p.stock = Number(p.stock) - Number(row.qty); });
+    Object.assign(existing, { clientId: clientId, vehicleId: vehicleId, description: description, master: master, priority: priority, status: status, acceptedAt: acceptedAt, deadline: deadline, laborCost: laborCost, parts: partsData });
+    saveDB();
+    closeModal();
+    toast(existing.id + ' buyurtmasi yangilandi.');
+    renderPage();
+    openOrderDetail(existing.id);
+  } else {
+    partsData.forEach(function (row) { const p = getPart(row.partId); if (p) p.stock = Number(p.stock) - Number(row.qty); });
+    const id = nextOrderId();
+    DB.orders.push({ id: id, clientId: clientId, vehicleId: vehicleId, description: description, master: master, priority: priority, status: status, acceptedAt: acceptedAt, deadline: deadline, laborCost: laborCost, parts: partsData, createdAt: todayISO() });
+    saveDB();
+    closeModal();
+    toast('Yangi buyurtma ' + id + ' yaratildi.');
+    navigate('repairs', function () { openOrderDetail(id); });
+  }
+  return false;
+}
+
+function deleteOrder(id) {
+  const o = getOrder(id);
+  if (!o) return;
+  const pays = DB.payments.filter(function (p) { return p.orderId === id; });
+  if (pays.length) {
+    toast('Bu buyurtma bo‘yicha ' + pays.length + ' ta to‘lov mavjud. Avval “To‘lovlar” bo‘limida ularni o‘chiring.', 'error');
+    return;
+  }
+  const partsCount = (o.parts || []).reduce(function (s, p) { return s + (Number(p.qty) || 0); }, 0);
+  confirmDialog({
+    title: 'Buyurtma o‘chirilsinmi?',
+    message: o.id + ' buyurtmasi o‘chiriladi' + (partsCount ? ' va ishlatilgan ' + partsCount + ' birlik ehtiyot qism omborga qaytariladi' : '') + '. Bu amalni ortga qaytarib bo‘lmaydi.',
+    confirmText: 'Ha, o‘chirish',
+    onConfirm: function () {
+      (o.parts || []).forEach(function (row) { const p = getPart(row.partId); if (p) p.stock = Number(p.stock) + Number(row.qty); });
+      DB.orders = DB.orders.filter(function (x) { return x.id !== id; });
+      saveDB();
+      toast(o.id + ' buyurtmasi o‘chirildi.');
+      renderPage();
+    }
+  });
+}
+
+
 /* ---------- Ilovani ishga tushirish ---------- */
 function bindGlobalEvents() {
   const menuBtn = document.getElementById('menuBtn');
