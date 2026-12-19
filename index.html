@@ -3206,6 +3206,167 @@ function exportPaymentsCSV() {
 }
 
 
+/* ---------- Sozlamalar va ma’lumotlarni boshqarish ---------- */
+const DEMO_URL = 'https://rano236.github.io/avtoservis-boshqaruv/';
+const REPO_URL = 'https://github.com/Rano236/avtoservis-boshqaruv';
+
+function renderSettings() {
+  const info = serviceInfo();
+  let html = '<div class="page-head">' +
+    '<div><h2>Sozlamalar va ma’lumotlar</h2><p>AutoServis rekvizitlarini o‘zgartiring, ma’lumotlardan zaxira nusxa oling yoki demo holatga qaytaring.</p></div>' +
+  '</div>';
+  html += '<div class="settings-grid">';
+  html += '<div class="card settings-card">' +
+    '<div class="sec-head"><div><h3>AutoServis ma’lumotlari</h3><p>Bu ma’lumotlar chek va ilova sarlavhasida ko‘rinadi</p></div><span class="badge b-orange">' + icon('settings', 'sm') + 'Profil</span></div>' +
+    '<form id="settingsForm" onsubmit="return submitSettingsForm(event)" novalidate>' +
+      '<div class="form-error hidden"></div>' +
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label for="setName">Servis nomi <span class="hint">majburiy</span></label><input class="input" id="setName" value="' + esc(info.name) + '" maxlength="60"></div>' +
+        '<div class="field"><label for="setPhone">Telefon raqam</label><input class="input" id="setPhone" value="' + esc(info.phone) + '" maxlength="24"></div>' +
+        '<div class="field"><label for="setHours">Ish vaqti</label><input class="input" id="setHours" value="' + esc(info.hours) + '" maxlength="60"></div>' +
+        '<div class="field span-2"><label for="setAddress">Manzil</label><input class="input" id="setAddress" value="' + esc(info.address) + '" maxlength="120"></div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;margin-top:16px"><button type="submit" class="btn btn-primary">' + icon('check', 'sm') + 'Sozlamalarni saqlash</button></div>' +
+    '</form>' +
+    '<div class="demo-cta">' +
+      '<strong>Ilovaning demo manzili</strong>' +
+      '<p>Loyiha GitHub Pages orqali joylashtirilgan. Havola orqali istalgan brauzerda ochib ko‘rish mumkin.</p>' +
+      '<a href="' + DEMO_URL + '" target="_blank" rel="noopener">' + icon('external', 'sm') + 'rano236.github.io/avtoservis-boshqaruv</a>' +
+    '</div>' +
+  '</div>';
+
+  html += '<div>' +
+    '<div class="card settings-card" style="margin-bottom:16px">' +
+      '<div class="sec-head"><div><h3>Ma’lumotlarni boshqarish</h3><p>Barcha yozuvlar brauzerning localStorage xotirasida saqlanadi</p></div><span class="badge b-blue">' + icon('database', 'sm') + fmtNum(DB.clients.length + DB.vehicles.length + DB.orders.length + DB.parts.length + DB.payments.length) + ' yozuv</span></div>' +
+      '<div class="data-card"><div class="data-ico green">' + icon('download', 'sm') + '</div><div class="dc-main"><strong>Zaxira nusxa yaratish (JSON)</strong><p>Mijozlar, avtomobillar, buyurtmalar, ombor, to‘lovlar va sozlamalarni bitta faylga saqlab oling.</p><button class="btn btn-soft btn-sm" onclick="exportBackup()">' + icon('download', 'sm') + 'Yuklab olish</button></div></div>' +
+      '<div class="data-card"><div class="data-ico">' + icon('upload', 'sm') + '</div><div class="dc-main"><strong>Zaxira nusxadan tiklash</strong><p>Avval yuklab olingan JSON faylni tanlang. Mavjud ma’lumotlar zaxira nusxadagilar bilan almashtiriladi.</p><button class="btn btn-outline btn-sm" onclick="document.getElementById(\'importFile\').click()">' + icon('upload', 'sm') + 'Fayl tanlash</button><input type="file" id="importFile" accept=".json,application/json" class="hidden" onchange="importBackup(event)"></div></div>' +
+      '<div class="data-card"><div class="data-ico amber">' + icon('refresh', 'sm') + '</div><div class="dc-main"><strong>Demo ma’lumotlarni qayta yuklash</strong><p>Joriy o‘zgarishlar o‘chiriladi va boshlang‘ich namunaviy ma’lumotlar qaytadan yaratiladi.</p><button class="btn btn-outline btn-sm" onclick="resetDemo()">' + icon('refresh', 'sm') + 'Demo holatga qaytarish</button></div></div>' +
+      '<div class="data-card"><div class="data-ico red">' + icon('trash', 'sm') + '</div><div class="dc-main"><strong>Barcha ma’lumotlarni tozalash</strong><p>Barcha yozuvlar o‘chiriladi va bo‘sh tizim qoladi. Sozlamalar saqlanib qoladi.</p><button class="btn btn-danger-soft btn-sm" onclick="clearAllData()">' + icon('trash', 'sm') + 'Hammasini tozalash</button></div></div>' +
+    '</div>' +
+    '<div class="card settings-card">' +
+      '<div class="sec-head"><div><h3>Ilova haqida</h3><p>Loyiha va muallif haqida qisqa ma’lumot</p></div><span class="badge b-slate">v' + APP_VERSION + '</span></div>' +
+      '<div class="about-rows">' +
+        '<div class="about-row"><span>Loyiha nomi</span><strong>Avtoservis boshqaruv tizimi</strong></div>' +
+        '<div class="about-row"><span>Muallif</span><strong>Matniyazova Ra’no Xolmuradovna</strong></div>' +
+        '<div class="about-row"><span>Ta’lim muassasasi</span><strong>UrDU, Kompyuter injiniring fakulteti</strong></div>' +
+        '<div class="about-row"><span>Yo‘nalish va guruh</span><strong>KIDT · masofaviy 236-guruh</strong></div>' +
+        '<div class="about-row"><span>Qabul qiluvchi</span><strong>Xusainov Shixnazar</strong></div>' +
+        '<div class="about-row"><span>Texnologiyalar</span><strong>HTML5, CSS3, JavaScript, localStorage</strong></div>' +
+        '<div class="about-row"><span>Joylashtirish</span><strong>GitHub Pages · GitHub Actions CI</strong></div>' +
+      '</div>' +
+      '<div class="demo-cta" style="background:linear-gradient(135deg,#7c2d12,#c2410c)">' +
+        '<strong>Manba kodi va hujjatlar</strong>' +
+        '<p>Repozitoriyda ilova kodi, CI konfiguratsiyasi, texnik topshiriq va laboratoriya hisobotlari saqlanadi.</p>' +
+        '<a href="' + REPO_URL + '" target="_blank" rel="noopener" style="color:#fff">' + icon('external', 'sm') + 'github.com/Rano236/avtoservis-boshqaruv</a>' +
+      '</div>' +
+    '</div>' +
+  '</div></div>';
+  setPageHTML(html);
+}
+
+function submitSettingsForm(e) {
+  e.preventDefault();
+  const form = e.target;
+  const name = form.querySelector('#setName').value.trim();
+  const phone = form.querySelector('#setPhone').value.trim();
+  const address = form.querySelector('#setAddress').value.trim();
+  const hours = form.querySelector('#setHours').value.trim();
+  const bad = [];
+  let msg = '';
+  if (name.length < 3) { bad.push('setName'); msg = msg || 'Servis nomini kiriting (kamida 3 ta belgi).'; }
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) { bad.push('setPhone'); msg = msg || 'Telefon raqamni to‘g‘ri kiriting.'; }
+  if (address.length < 5) { bad.push('setAddress'); msg = msg || 'Servis manzilini to‘liqroq kiriting.'; }
+  if (hours.length < 3) { bad.push('setHours'); msg = msg || 'Ish vaqtini kiriting. Masalan: Dush–Shan: 08:00–19:00.'; }
+  if (bad.length) { markInvalid(form, bad); showFormError('settingsForm', msg); return false; }
+  DB.settings = Object.assign({}, serviceInfo(), { name: name, phone: phone, address: address, hours: hours });
+  saveDB();
+  toast('Servis sozlamalari saqlandi.');
+  renderPage();
+  return false;
+}
+
+function exportBackup() {
+  const payload = { app: 'AutoServis', version: APP_VERSION, exportedAt: new Date().toISOString(), data: DB };
+  downloadFile('avtoservis_zaxira_' + todayISO() + '.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  toast('Zaxira nusxa JSON fayl sifatida yuklab olindi.');
+}
+
+function importBackup(e) {
+  const input = e.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { toast('Fayl hajmi 5 MB dan oshmasligi kerak.', 'error'); input.value = ''; return; }
+  const reader = new FileReader();
+  reader.onload = function () {
+    try {
+      const parsed = JSON.parse(String(reader.result || ''));
+      const d = parsed && parsed.data ? parsed.data : parsed;
+      if (!d || !Array.isArray(d.clients) || !Array.isArray(d.vehicles) || !Array.isArray(d.parts) || !Array.isArray(d.orders) || !Array.isArray(d.payments)) {
+        throw new Error('Fayl tuzilmasi AutoServis zaxira nusxasiga mos emas.');
+      }
+      const summary = d.clients.length + ' mijoz, ' + d.vehicles.length + ' avtomobil, ' + d.orders.length + ' buyurtma, ' + d.parts.length + ' ehtiyot qismi va ' + d.payments.length + ' to‘lov';
+      confirmDialog({
+        title: 'Zaxira nusxa tiklansinmi?',
+        message: 'Joriy ma’lumotlar almashtiriladi. Faylda: ' + summary + '. Davom etamizmi?',
+        confirmText: 'Ha, tiklash',
+        tone: 'warning',
+        icon: 'upload',
+        onConfirm: function () {
+          const fresh = seedDatabase().settings;
+          DB = {
+            version: 1, appVersion: APP_VERSION, seededAt: new Date().toISOString(),
+            settings: Object.assign({}, fresh, d.settings || {}),
+            clients: d.clients, vehicles: d.vehicles, parts: d.parts, orders: d.orders, payments: d.payments
+          };
+          saveDB();
+          toast('Zaxira nusxa muvaffaqiyatli tiklandi.');
+          navigate('dashboard');
+        }
+      });
+    } catch (err) {
+      toast('Zaxira nusxani o‘qishda xatolik: ' + err.message, 'error');
+    }
+    input.value = '';
+  };
+  reader.onerror = function () { toast('Faylni o‘qish imkoni bo‘lmadi.', 'error'); input.value = ''; };
+  reader.readAsText(file, 'utf-8');
+}
+
+function resetDemo() {
+  confirmDialog({
+    title: 'Demo ma’lumotlar qayta yuklansinmi?',
+    message: 'Joriy mijozlar, avtomobillar, buyurtmalar, ombor va to‘lovlar o‘chiriladi. Ular o‘rniga boshlang‘ich namunaviy ma’lumotlar qaytadan yaratiladi.',
+    confirmText: 'Ha, qayta yuklash',
+    tone: 'warning',
+    icon: 'refresh',
+    onConfirm: function () {
+      const settings = serviceInfo();
+      DB = seedDatabase();
+      DB.settings = settings;
+      saveDB();
+      toast('Demo ma’lumotlar qayta yuklandi.');
+      navigate('dashboard');
+    }
+  });
+}
+
+function clearAllData() {
+  confirmDialog({
+    title: 'Barcha ma’lumotlar tozalansinmi?',
+    message: 'Barcha mijozlar, avtomobillar, buyurtmalar, ehtiyot qismlar va to‘lovlar butunlay o‘chiriladi. Bu amalni ortiga qaytarib bo‘lmaydi.',
+    confirmText: 'Ha, hammasini tozalash',
+    onConfirm: function () {
+      const info = serviceInfo();
+      DB = { version: 1, appVersion: APP_VERSION, seededAt: new Date().toISOString(), settings: info, clients: [], vehicles: [], parts: [], orders: [], payments: [] };
+      saveDB();
+      toast('Barcha ma’lumotlar tozalandi. Endi tizimni noldan to‘ldirishingiz mumkin.', 'info');
+      navigate('dashboard');
+    }
+  });
+}
+
+
 /* ---------- Ilovani ishga tushirish ---------- */
 function bindGlobalEvents() {
   const menuBtn = document.getElementById('menuBtn');
