@@ -2,9 +2,9 @@
 
 [![CI — AutoServis sifat darvozasi](https://github.com/Rano236/avtoservis-boshqaruv/actions/workflows/ci.yml/badge.svg)](https://github.com/Rano236/avtoservis-boshqaruv/actions/workflows/ci.yml)
 [![GitHub Pages](https://img.shields.io/badge/demo-GitHub%20Pages-f97316)](https://rano236.github.io/avtoservis-boshqaruv/)
-[![Versiya](https://img.shields.io/badge/versiya-v1.0.0-0f172a)](https://github.com/Rano236/avtoservis-boshqaruv/releases)
+[![Versiya](https://img.shields.io/badge/versiya-v1.0.0-0f172a)](https://github.com/Rano236/avtoservis-boshqaruv/releases/tag/v1.0.0)
 
-**Avtoservis boshqaruv tizimi** — kichik va o‘rta avtoservis ustaxonalari uchun mijozlar, avtomobillar, ta’mirlash buyurtmalari, ehtiyot qismlar ombori va to‘lovlarni yagona brauzer oynasida boshqarishga mo‘ljallangan web ilova. Ilova bitta `index.html` faylidan iborat bo‘lib, tashqi kutubxonalarsiz va internetsiz ham ishlaydi.
+**Avtoservis boshqaruv tizimi (AutoServis)** — kichik va o‘rta avtoservis ustaxonalari uchun mijozlar, avtomobillar, ta’mirlash buyurtmalari, ehtiyot qismlar ombori va to‘lovlarni yagona brauzer oynasida boshqarishga mo‘ljallangan web ilova. Ilova bitta `index.html` faylidan iborat bo‘lib, tashqi kutubxonalarsiz va internetsiz ham ishlaydi.
 
 ## Demo
 
@@ -54,22 +54,49 @@ Hech qanday server, ma’lumotlar bazasi yoki qo‘shimcha kutubxona talab qilin
 
 ```text
 avtoservis-boshqaruv/
-├── index.html                  # Yagona HTML ilova (HTML + CSS + JS)
-├── README.md                   # Loyiha tavsifi
-└── .github/
-    └── workflows/
-        └── ci.yml              # GitHub Actions CI pipeline
+├── index.html                              # Yagona HTML ilova (HTML + CSS + JS)
+├── README.md                               # Loyiha tavsifi
+├── .github/workflows/ci.yml                # GitHub Actions CI pipeline
+└── hujjatlar/
+    ├── texnik-topshiriq.docx               # Texnik topshiriq (14 bet)
+    ├── 01-loyiha-xartiyasi-va-github.docx
+    ├── 02-user-stories-va-planning-poker.docx
+    ├── 03-sprint-backlog-va-pull-request.docx
+    ├── 04-gantt-va-risk-registri.docx
+    ├── 05-code-review-va-ci-pipeline.docx
+    ├── 06-sprint-retrospektivasi-va-burndown.docx
+    └── 07-cocomo-mlops-va-yakuniy-himoya.docx
 ```
+
+## Hujjatlar
+
+| Hujjat | Tavsif |
+|---|---|
+| [Texnik topshiriq](hujjatlar/texnik-topshiriq.docx) | Funksional va nofunksional talablar, biznes qoidalar, ma’lumotlar modeli, qabul mezonlari |
+| [1-lab: Loyiha xartiyasi va GitHub](hujjatlar/01-loyiha-xartiyasi-va-github.docx) | Xartiya, ko‘lam, manfaatdor tomonlar, repozitoriy va GitHub Pages |
+| [2-lab: User stories va Planning Poker](hujjatlar/02-user-stories-va-planning-poker.docx) | Backlog, INVEST, acceptance criteria, 61 SP baholash |
+| [3-lab: Sprint, backlog va Pull Request](hujjatlar/03-sprint-backlog-va-pull-request.docx) | Jira–GitHub moslashuvi, 4 sprint, tarmoqlar, PR jarayoni |
+| [4-lab: Gantt va risk registri](hujjatlar/04-gantt-va-risk-registri.docx) | 15 haftalik Gantt, 12 ta risk, risk matritsasi |
+| [5-lab: Code review va CI pipeline](hujjatlar/05-code-review-va-ci-pipeline.docx) | PR #17 review sikli, GitHub Actions workflow, 7 tekshiruv |
+| [6-lab: Sprint retrospektivasi va burndown](hujjatlar/06-sprint-retrospektivasi-va-burndown.docx) | Sprint 3 tahlili, burndown, Keep/Problem/Try, action itemlar |
+| [7-lab: COCOMO, MLOps va yakuniy himoya](hujjatlar/07-cocomo-mlops-va-yakuniy-himoya.docx) | 3,2 KLOC COCOMO bahosi, MLOps rejasi, loyiha natijalari |
 
 ## CI pipeline
 
-`.github/workflows/ci.yml` workflow har bir `push` va `pull_request` da ishga tushadi va quyidagilarni tekshiradi:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) workflow har bir `push`, `pull_request` va `workflow_dispatch` da ishga tushadi va quyidagilarni tekshiradi:
 
 1. `index.html` mavjudligi va hajmi;
 2. inline JavaScript sintaksisi (`node --check`);
-3. HTML tuzilmasi va 8 ta majburiy bo‘lim;
+3. HTML tuzilmasi va 18 ta majburiy belgi (8 ta bo‘lim, asosiy funksiyalar);
 4. tashqi CDN bog‘liqliklari yo‘qligi;
 5. `README.md` mavjudligi.
+
+## Loyiha ko‘rsatkichlari
+
+- **Backlog:** 61 story point, 4 sprint, 14 ta Issue, 7 ta Pull Request
+- **Kod:** `index.html` — 240,5 KB, 3 432 satr (bo‘sh qatorsiz 3 230 satr ≈ 3,2 KLOC)
+- **Sinov:** 72 / 72 funksional stsenariy muvaffaqiyatli o‘tdi
+- **CI:** `main` tarmog‘ida barcha runlar yashil
 
 ## Litsenziya
 
