@@ -2573,7 +2573,7 @@ function openStockInForm(partId) {
     '<div class="form-grid">' +
       '<div class="field"><label for="stockInQty">Kirim miqdori <span class="hint">majburiy</span></label><div class="input-group"><input class="input" id="stockInQty" type="number" min="1" step="1" value="' + defaultQty + '"><span class="input-suffix">' + esc(p.unit) + '</span></div></div>' +
       '<div class="field"><label for="stockInNote">Izoh</label><input class="input" id="stockInNote" placeholder="Masalan: yetkazib beruvchidan partiya" maxlength="120"></div>' +
-      '<div class="field span-2"><div class="part-total-bar" style="margin-top:0"><span>Kirimdan keyingi qoldiq: <strong id="stockAfter" style="font-size:14px">' + (Number(p.stock) + defaultQty) + ' ' + esc(p.unit) + '</strong></span><span>Partiya tannarxi: <strong style="font-size:14px">' + fmtNum(defaultQty * p.purchasePrice) + ' so‘m</strong></span></div></div>' +
+      '<div class="field span-2"><div class="part-total-bar" style="margin-top:0"><span>Kirimdan keyingi qoldiq: <strong id="stockAfter" style="font-size:14px">' + (Number(p.stock) + defaultQty) + ' ' + esc(p.unit) + '</strong></span><span>Partiya tannarxi: <strong id="stockCost" style="font-size:14px">' + fmtNum(defaultQty * p.purchasePrice) + ' so‘m</strong></span></div></div>' +
     '</div>' +
   '</form>';
   const footer = '<button type="button" class="btn btn-outline" onclick="closeModal()">Bekor qilish</button>' +
@@ -2583,7 +2583,9 @@ function openStockInForm(partId) {
     if (qty) qty.addEventListener('input', function () {
       const add = Math.max(0, Number(qty.value) || 0);
       const after = document.getElementById('stockAfter');
+      const cost = document.getElementById('stockCost');
       if (after) after.textContent = (Number(p.stock) + add) + ' ' + p.unit;
+      if (cost) cost.textContent = fmtNum(add * p.purchasePrice) + ' so‘m';
     });
   }});
 }
